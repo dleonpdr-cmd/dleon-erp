@@ -394,20 +394,143 @@ export async function saveVehicleMapPanel(params: {
 }
 
 // ─── VehicleMap — finalizar orçamento mobile ─────────────────────────────────
+//
+// Regras de elegibilidade por estado:
+//   • approval_status = 'draft'   → rascunho mobile explícito, sempre elegível
+//   • approval_status = 'pending' → elegível APENAS se o documento tem itens com
+//                                   source_type = 'mobile_estimate' (identifica
+//                                   orçamentos mobile criados antes do campo 'draft'
+//                                   ser adotado como padrão)
+//   • qualquer outro estado       → não elegível (já enviado, aprovado ou rejeitado)
+//
+// Regra de autorização (Opção A):
+//   • O usuário autenticado deve ter um registro em 'technicians' (user_id = auth.uid)
+//   • O técnico deve ser membro ativo (left_at IS NULL) da operação do orçamento
+//   • A operação é resolvida por: documents.operation_id ?? cases.operation_id
+//   • Se nenhum vínculo existir, o envio é bloqueado com mensagem ao administrador
+//
+// Garantias:
+//   • doc_type = 'estimate' é exigido — outros tipos de documento são bloqueados
+//   • Avaliação sem dano (unit_price = 0) é aceita — exige ao menos 1 painel avaliado
+//   • submitted_at e submitted_by são gravados junto com approval_status = 'submitted'
+//   • o UPDATE usa .in('approval_status', [...]) como segundo filtro para garantir
+//     atomicidade — um segundo clique após o primeiro envio retorna 0 linhas e
+//     exibe mensagem clara ao usuário, sem sobrescrever os dados do primeiro envio
+//   • document_events: fora do escopo desta etapa (a ser definido separadamente)
 
 export async function finalizarEstimativaMobile(
   documentId: string
 ): Promise<{ error?: string }> {
   const supabase = await createSupabaseServerClient()
+
+  // 1. Autenticação
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
-  const { error } = await supabase
+  // 2. Buscar o documento (somente estimativas; inclui fallback de operação via case)
+  const { data: doc } = await supabase
     .from('documents')
-    .update({ approval_status: 'review' })
+    .select('id, approval_status, doc_type, operation_id, case_id, cases(operation_id)')
     .eq('id', documentId)
+    .eq('doc_type', 'estimate')
+    .single()
+
+  if (!doc) return { error: 'Orçamento não encontrado' }
+
+  // 3. Verificar elegibilidade por estado
+  const estadosElegiveis: string[] = ['draft', 'pending']
+
+  if (!estadosElegiveis.includes(doc.approval_status)) {
+    if (doc.approval_status === 'submitted') {
+      return { error: 'Este orçamento já foi enviado para revisão' }
+    }
+    return { error: 'Este orçamento não pode ser enviado no estado atual' }
+  }
+
+  // 4. Resolver operação do documento (documents.operation_id ?? cases.operation_id)
+  //    O PostgREST retorna a relação como array; pegamos o primeiro elemento se existir.
+  const rawCases = doc.cases as unknown
+  const caseOpId: string | null =
+    Array.isArray(rawCases)
+      ? ((rawCases[0] as { operation_id: string | null } | undefined)?.operation_id ?? null)
+      : ((rawCases as { operation_id: string | null } | null)?.operation_id ?? null)
+  const operationId: string | null = (doc as any).operation_id ?? caseOpId ?? null
+
+  if (!operationId) {
+    return { error: 'Este orçamento não está vinculado a uma operação. Contate o administrador.' }
+  }
+
+  // 5. Autorização: o usuário deve ser técnico e membro ativo da operação do orçamento
+  const { data: tech } = await supabase
+    .from('technicians')
+    .select('id')
+    .eq('user_id', user.id)
+    .single()
+
+  if (!tech) {
+    return { error: 'Usuário não cadastrado como técnico' }
+  }
+
+  const { data: member } = await supabase
+    .from('operation_members')
+    .select('id')
+    .eq('technician_id', tech.id)
+    .eq('operation_id', operationId)
+    .is('left_at', null)
+    .single()
+
+  if (!member) {
+    return { error: 'Você não é membro ativo da operação deste orçamento' }
+  }
+
+  // 6. Para 'pending': confirmar que é um orçamento mobile legado (source_type check)
+  //    (tem ao menos um item com source_type = 'mobile_estimate')
+  if (doc.approval_status === 'pending') {
+    const { count } = await supabase
+      .from('document_items')
+      .select('*', { count: 'exact', head: true })
+      .eq('document_id', documentId)
+      .eq('source_type', 'mobile_estimate')
+
+    if (!count || count === 0) {
+      return { error: 'Este orçamento não foi criado pelo app mobile e não pode ser enviado por aqui' }
+    }
+  }
+
+  // 7. Verificar que há ao menos um painel mobile avaliado (qualquer preço, incluindo ¥0 — sem dano é aceito)
+  const { count: itemCount } = await supabase
+    .from('document_items')
+    .select('*', { count: 'exact', head: true })
+    .eq('document_id', documentId)
+    .eq('source_type', 'mobile_estimate')
+
+  if (!itemCount || itemCount === 0) {
+    return { error: 'Avalie ao menos um painel antes de enviar' }
+  }
+
+  // 8. UPDATE atômico: o segundo filtro .in() garante que só altera se
+  //    ainda estiver em estado elegível — protege contra envio duplo.
+  //    submitted_at e submitted_by do primeiro envio são preservados:
+  //    se o status já saiu dos estados elegíveis, o UPDATE não executa.
+  const now = new Date().toISOString()
+
+  const { data: updated, error } = await supabase
+    .from('documents')
+    .update({
+      approval_status: 'submitted',
+      submitted_at: now,
+      submitted_by: user.id,
+    })
+    .eq('id', documentId)
+    .in('approval_status', estadosElegiveis)
+    .select('id')
 
   if (error) return { error: error.message }
+
+  // 9. Confirmar que exatamente 1 linha foi alterada
+  if (!updated || updated.length === 0) {
+    return { error: 'O orçamento foi alterado por outro processo. Recarregue e tente novamente.' }
+  }
 
   revalidatePath(`/mobile/estimativa/${documentId}`)
   revalidatePath(`/mobile/estimativa/${documentId}/revisao`)

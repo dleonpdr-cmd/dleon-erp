@@ -556,7 +556,7 @@ export default function VehicleMap({
         {/* Etapas */}
         {(() => {
           const stepMap: Record<string, number> = {
-            pending: 0, draft: 0, review: 1, approved: 2, issued: 3, sent: 4,
+            pending: 0, draft: 0, submitted: 1, approved: 2, issued: 3, sent: 4,
           }
           const stepIdx = stepMap[approvalStatus] ?? 0
           return (
