@@ -393,6 +393,27 @@ export async function saveVehicleMapPanel(params: {
   return {}
 }
 
+// ─── VehicleMap — finalizar orçamento mobile ─────────────────────────────────
+
+export async function finalizarEstimativaMobile(
+  documentId: string
+): Promise<{ error?: string }> {
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+
+  const { error } = await supabase
+    .from('documents')
+    .update({ approval_status: 'review' })
+    .eq('id', documentId)
+
+  if (error) return { error: error.message }
+
+  revalidatePath(`/mobile/estimativa/${documentId}`)
+  revalidatePath(`/mobile/estimativa/${documentId}/revisao`)
+  return {}
+}
+
 // ─── Histórico de envios ──────────────────────────────────────────────────────
 
 export async function getDeliveryHistoryAction(

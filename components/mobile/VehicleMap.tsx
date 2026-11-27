@@ -554,16 +554,24 @@ export default function VehicleMap({
         </header>
 
         {/* Etapas */}
-        <div className="vm-flow">
-          {['Rascunho', 'Revisão', 'Aprovado', 'Emitido', 'Enviado'].map((step, i) => (
-            <div
-              key={step}
-              className={`vm-step${i === 0 ? ' active' : ''}`}
-            >
-              {step}
+        {(() => {
+          const stepMap: Record<string, number> = {
+            pending: 0, draft: 0, review: 1, approved: 2, issued: 3, sent: 4,
+          }
+          const stepIdx = stepMap[approvalStatus] ?? 0
+          return (
+            <div className="vm-flow">
+              {['Rascunho', 'Revisão', 'Aprovado', 'Emitido', 'Enviado'].map((step, i) => (
+                <div
+                  key={step}
+                  className={`vm-step${i === stepIdx ? ' active' : ''}`}
+                >
+                  {step}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )
+        })()}
 
         {/* Legenda */}
         <div className="vm-legend">
