@@ -4,6 +4,48 @@ Formato: cada entrada registra o que foi entregue, os arquivos principais e o co
 
 ---
 
+## [Protocolo Inter-IA] — Documentação HANDOVER (2026-11-27)
+
+**Commit:** a ser gerado
+
+### Adicionado
+- `docs/HANDOVER.md` — documento de transferência de contexto entre IAs (Claude ↔ ChatGPT) com 15 seções: estado atual, commits, funcionalidades, arquivos, banco, decisões técnicas, testes, bugs, riscos, segurança, desempenho, próximas etapas, pontos para revisão e pendências de aprovação
+- Protocolo estabelecido: HANDOVER.md + PROJECT_MEMORY + ROADMAP + CHANGELOG + TODO devem ser atualizados ao final de cada fase
+
+### Modificado
+- `docs/PROJECT_MEMORY.md` — adicionado módulo VehicleMap + VehicleMapRevisao; atualizado "Módulos concluídos"
+- `docs/ROADMAP.md` — adicionado item VehicleMapRevisao como concluído; atualizado data
+- `docs/CHANGELOG.md` — este arquivo — adicionada entrada da sessão de retomada
+- `docs/TODO.md` — adicionado alerta de segurança (GitHub PAT) e teste pendente
+
+---
+
+## [Sessão de Retomada] — VehicleMap + VehicleMapRevisao (2026-11-27)
+
+**Commit:** `9fef85b`
+
+### Adicionado
+- `app/mobile/estimativa/[id]/revisao/page.tsx` — Server Component da tela de revisão: busca `documents` + `document_items` filtrados por `source_type = 'mobile_estimate'`, constrói `vehicleLabel`, renderiza `VehicleMapRevisao`
+- `components/mobile/VehicleMapRevisao.tsx` (~280 linhas) — Client Component completo:
+  - Header com veículo, subtítulo "Revisão do orçamento" e stepper dinâmico
+  - 3 cards de stats: Sem dano / Dano leve / Médio/grave
+  - Total em ¥ (formato japonês via `toLocaleString('ja-JP')`)
+  - Lista de painéis ordenada por severidade (severe → light → ok)
+  - Seção "NÃO AVALIADOS" para painéis sem `document_item`
+  - Botão "Finalizar orçamento →" chama `finalizarEstimativaMobile` e redireciona para `/mobile` após 2.2s
+  - Tela de sucesso: círculo verde com ✓ + "Orçamento enviado!"
+  - Se já revisado (`approval_status ≥ review`): botão desabilitado "✓ Enviado para revisão"
+
+### Modificado
+- `app/api/estimativas/actions.ts` — adicionada server action `finalizarEstimativaMobile(documentId)`: autentica, executa `UPDATE documents SET approval_status = 'review'`, invalida cache via `revalidatePath` (rota mapa + rota revisão)
+- `components/mobile/VehicleMap.tsx` — stepper corrigido: era hardcoded no step 0, agora usa `STEP_MAP` para refletir o `approvalStatus` real recebido via props
+
+### Commits anteriores da mesma funcionalidade (mesma sessão anterior)
+- `35455c3` — VehicleMap inicial (SVG, zonas clicáveis, persistência)
+- `075fd76` — fix de positions + join `cases.vehicles`
+
+---
+
 ## [Fase E] — Supervisor Dashboard Mobile (2026-08-25)
 
 **Commit:** `1a361c9`

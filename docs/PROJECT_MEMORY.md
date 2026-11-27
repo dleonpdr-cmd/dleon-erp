@@ -2,7 +2,7 @@
 
 > Este documento é a memória permanente do projeto.  
 > Atualizar sempre que uma grande funcionalidade for concluída.  
-> Última atualização: 2026-08-25 (Fase E completa — Supervisor Dashboard mobile)
+> Última atualização: 2026-11-27 (VehicleMapRevisao + protocolo inter-IA HANDOVER)
 
 ---
 
@@ -97,13 +97,15 @@ Nunca substituir por queries inline na aplicação. Toda a lógica de fila, join
 | Mobile Fase C | ✅ | Inspector |
 | Mobile Fase D | ✅ | Assembler |
 | Mobile Fase E | ✅ | Supervisor dashboard |
-| Documentação | ✅ | docs/ completo |
+| Mobile Estimativa — VehicleMap | ✅ | Mapa SVG interativo (12 painéis), seleção de dano/preço, persistência |
+| Mobile Estimativa — VehicleMapRevisao | ✅ | Revisão do orçamento, stats, finalizar → `approval_status = 'review'` |
+| Documentação | ✅ | docs/ completo + HANDOVER.md (protocolo inter-IA) |
 
 ## Módulos em desenvolvimento
 
 | Módulo | Status | Notas |
 |---|---|---|
-| Mobile Fase F | 🔄 | Gestão de Operações (Admin) — KPIs, throughput, exportação |
+| *(nenhum no momento)* | — | Aguardando definição da próxima fase |
 
 ## Módulos planejados
 

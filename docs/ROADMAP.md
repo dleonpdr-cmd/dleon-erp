@@ -39,6 +39,11 @@
 ### Documentação e Organização
 - [x] **Sprint 1** — pasta `docs/` com 11 documentos estruturados
 - [x] **Sprint 2** — `hooks/useElapsed.ts` centralizado, limpeza de duplicações
+- [x] **Sprint 3 (2026-11-27)** — `docs/HANDOVER.md` — protocolo de transferência inter-IA (Claude ↔ ChatGPT)
+
+### Mobile Estimativa (módulo separado do workflow principal)
+- [x] **VehicleMap** (commit `35455c3`, `075fd76`) — mapa SVG de 12 painéis, seleção de dano e preço, persistência em `document_items` com `source_type = 'mobile_estimate'`, stepper dinâmico
+- [x] **VehicleMapRevisao** (commit `9fef85b`, 2026-11-27) — tela de revisão: stats por severidade, total ¥, lista de painéis, finalizar orçamento → `approval_status = 'review'`
 
 ---
 
