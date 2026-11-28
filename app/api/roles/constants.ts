@@ -39,14 +39,16 @@ export type TechnicianPermission =
   | 'can_view_all_queues'
   | 'can_manage_workflows'
   | 'can_view_financial'
+  | 'can_create_individual_estimate'
 
 export const PERMISSION_LABEL: Record<TechnicianPermission, string> = {
-  can_approve_qc:        'Aprovar inspeção final',
-  can_change_priority:   'Alterar prioridade de tarefas',
-  can_reassign_tasks:    'Reatribuir tarefas',
-  can_view_all_queues:   'Ver filas de todas as funções',
-  can_manage_workflows:  'Gerenciar templates de workflow',
-  can_view_financial:    'Ver dados financeiros',
+  can_approve_qc:                   'Aprovar inspeção final',
+  can_change_priority:              'Alterar prioridade de tarefas',
+  can_reassign_tasks:               'Reatribuir tarefas',
+  can_view_all_queues:              'Ver filas de todas as funções',
+  can_manage_workflows:             'Gerenciar templates de workflow',
+  can_view_financial:               'Ver dados financeiros',
+  can_create_individual_estimate:   'Criar e enviar orçamento individual',
 }
 
 export const ALL_PERMISSIONS: TechnicianPermission[] = [
@@ -56,6 +58,7 @@ export const ALL_PERMISSIONS: TechnicianPermission[] = [
   'can_view_all_queues',
   'can_manage_workflows',
   'can_view_financial',
+  'can_create_individual_estimate',
 ]
 
 // ─── Types ────────────────────────────────────────────────────────────────────

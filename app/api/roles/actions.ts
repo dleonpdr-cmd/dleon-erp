@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { requirePerfil } from '@/lib/auth'
 import {
   type OperationalRole,
   type TechnicianPermission,
@@ -93,26 +94,24 @@ export async function setTechnicianPermissions(
   techId: string,
   permissions: TechnicianPermission[],
 ): Promise<{ error?: string }> {
+  // Somente administradores ativos podem conceder ou revogar permissões.
+  // requirePerfil redireciona imediatamente se o perfil não for 'admin'.
+  await requirePerfil('admin')
+
   const supabase = await createSupabaseServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
 
-  // Delete all existing and re-insert
-  const { error: delErr } = await supabase
-    .from('technician_permissions')
-    .delete()
-    .eq('technician_id', techId)
-  if (delErr) return { error: delErr.message }
+  // Chama a função Postgres set_technician_permissions, que:
+  //   • verifica admin ativo internamente (RAISE EXCEPTION se não for)
+  //   • executa DELETE seletivo + INSERT de novas em uma transação implícita
+  //   • se o INSERT falhar, o DELETE é revertido e as permissões originais ficam intactas
+  //   • deriva granted_by de auth.uid() — não aceita o valor como parâmetro
+  //   • preserva granted_by e granted_at das permissões já existentes que continuam na lista
+  const { error } = await supabase.rpc('set_technician_permissions', {
+    p_technician_id: techId,
+    p_permissions:   permissions as string[],
+  })
 
-  if (permissions.length > 0) {
-    const { error: insErr } = await supabase
-      .from('technician_permissions')
-      .insert(permissions.map(p => ({
-        technician_id: techId,
-        permission:    p,
-        granted_by:    user?.id ?? null,
-      })))
-    if (insErr) return { error: insErr.message }
-  }
+  if (error) return { error: error.message }
 
   revalidatePath(`/technicians/${techId}`)
   return {}
