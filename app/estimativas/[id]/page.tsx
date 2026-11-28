@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { getOfficeAccess, docIsVisible } from '@/lib/estimativa-access'
 import EstimativaShell from '@/components/estimativas/EstimativaShell'
 
 export default async function EstimativaPage({ params }: { params: Promise<{ id: string }> }) {
@@ -8,13 +9,29 @@ export default async function EstimativaPage({ params }: { params: Promise<{ id:
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
+  // ── Autorização ──────────────────────────────────────────────────────────
+  const access = await getOfficeAccess(user.id)
+  if (access.role === 'denied') redirect('/acesso-negado')
+
+  // ── Buscar documento com case para fallback de operação ──────────────────
   const { data: doc } = await supabase
     .from('documents')
-    .select('*')
+    .select('*, cases(operation_id)')
     .eq('id', id)
     .single()
-  if (!doc) redirect('/cases')
 
+  if (!doc) redirect('/estimativas')
+
+  // Resolver operation_id com fallback para o case
+  const caseOpId = Array.isArray(doc.cases)
+    ? (doc.cases[0]?.operation_id ?? null)
+    : ((doc.cases as any)?.operation_id ?? null)
+
+  if (!docIsVisible(access, doc.operation_id ?? null, caseOpId)) {
+    redirect('/acesso-negado')
+  }
+
+  // ── Carregar dados complementares ────────────────────────────────────────
   const [itemsRes, customerRes, vehicleRes, casoRes] = await Promise.all([
     supabase.from('document_items').select('*').eq('document_id', id).order('sort_order'),
     doc.customer_id
