@@ -9,6 +9,7 @@ import { createElement, type ComponentProps } from 'react'
 import type { ReactElement } from 'react'
 import path from 'path'
 import EstimativaPDF from '@/components/estimativas/EstimativaPDF'
+import { checkEstimativaAccess } from '@/lib/mobile-estimativa-auth'
 
 function registerFonts() {
   Font.register({
@@ -359,9 +360,11 @@ export async function saveVehicleMapPanel(params: {
   price: number
   damageLevel: 'Leve' | 'Médio' | 'Grave' | null
 }): Promise<{ error?: string }> {
+  // Autorização: técnico com permissão e membro ativo da operação
+  const auth = await checkEstimativaAccess(params.documentId)
+  if (!auth.authorized) return { error: auth.reason }
+
   const supabase = await createSupabaseServerClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { error: 'Não autenticado' }
 
   // Remove linha existente para este painel (upsert manual)
   await supabase
@@ -483,7 +486,19 @@ export async function finalizarEstimativaMobile(
     return { error: 'Você não é membro ativo da operação deste orçamento' }
   }
 
-  // 6. Para 'pending': confirmar que é um orçamento mobile legado (source_type check)
+  // 6. Verificar permissão can_create_individual_estimate
+  const { data: estimPerm } = await supabase
+    .from('technician_permissions')
+    .select('permission')
+    .eq('technician_id', tech.id)
+    .eq('permission', 'can_create_individual_estimate')
+    .single()
+
+  if (!estimPerm) {
+    return { error: 'Você não tem permissão para enviar orçamentos individuais' }
+  }
+
+  // 7. Para 'pending': confirmar que é um orçamento mobile legado (source_type check)
   //    (tem ao menos um item com source_type = 'mobile_estimate')
   if (doc.approval_status === 'pending') {
     const { count } = await supabase
@@ -497,7 +512,7 @@ export async function finalizarEstimativaMobile(
     }
   }
 
-  // 7. Verificar que há ao menos um painel mobile avaliado (qualquer preço, incluindo ¥0 — sem dano é aceito)
+  // 8. Verificar que há ao menos um painel mobile avaliado (qualquer preço, incluindo ¥0 — sem dano é aceito)
   const { count: itemCount } = await supabase
     .from('document_items')
     .select('*', { count: 'exact', head: true })
@@ -508,7 +523,7 @@ export async function finalizarEstimativaMobile(
     return { error: 'Avalie ao menos um painel antes de enviar' }
   }
 
-  // 8. UPDATE atômico: o segundo filtro .in() garante que só altera se
+  // 9. UPDATE atômico: o segundo filtro .in() garante que só altera se
   //    ainda estiver em estado elegível — protege contra envio duplo.
   //    submitted_at e submitted_by do primeiro envio são preservados:
   //    se o status já saiu dos estados elegíveis, o UPDATE não executa.
@@ -527,7 +542,7 @@ export async function finalizarEstimativaMobile(
 
   if (error) return { error: error.message }
 
-  // 9. Confirmar que exatamente 1 linha foi alterada
+  // 10. Confirmar que exatamente 1 linha foi alterada
   if (!updated || updated.length === 0) {
     return { error: 'O orçamento foi alterado por outro processo. Recarregue e tente novamente.' }
   }

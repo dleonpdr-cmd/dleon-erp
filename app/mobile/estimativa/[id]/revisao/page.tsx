@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { checkEstimativaAccess } from '@/lib/mobile-estimativa-auth'
 import { notFound } from 'next/navigation'
 import VehicleMapRevisao from '@/components/mobile/VehicleMapRevisao'
 
@@ -8,6 +9,11 @@ export default async function RevisaoPage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
+
+  // Autorização: técnico com permissão e vínculo ativo com a operação
+  const auth = await checkEstimativaAccess(id)
+  if (!auth.authorized) notFound()
+
   const supabase = await createSupabaseServerClient()
 
   const { data: doc, error } = await supabase
@@ -16,6 +22,8 @@ export default async function RevisaoPage({
       id,
       doc_number,
       approval_status,
+      operation_id,
+      case_id,
       cases (
         case_number,
         vehicles ( plate, make, model, year )

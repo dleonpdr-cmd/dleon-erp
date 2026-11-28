@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { checkEstimativaAccess } from '@/lib/mobile-estimativa-auth'
 import { notFound } from 'next/navigation'
 import VehicleMap from '@/components/mobile/VehicleMap'
 
@@ -8,6 +9,11 @@ export default async function EstimativaMobilePage({
   params: Promise<{ id: string }>
 }) {
   const { id } = await params
+
+  // Autorização: técnico com permissão e vínculo ativo com a operação
+  const auth = await checkEstimativaAccess(id)
+  if (!auth.authorized) notFound()
+
   const supabase = await createSupabaseServerClient()
 
   // Busca documento com case e vehicle
