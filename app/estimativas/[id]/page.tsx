@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { getOfficeAccess, docIsVisible } from '@/lib/estimativa-access'
 import EstimativaShell from '@/components/estimativas/EstimativaShell'
+import EstimativaReviewBar from '@/components/estimativas/EstimativaReviewBar'
 
 export default async function EstimativaPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -16,7 +17,15 @@ export default async function EstimativaPage({ params }: { params: Promise<{ id:
   // ── Buscar documento com case para fallback de operação ──────────────────
   const { data: doc } = await supabase
     .from('documents')
-    .select('*, cases(operation_id)')
+    .select(`
+      *,
+      submission_version,
+      approval_status,
+      revision_note,
+      submitted_by,
+      submitted_by_assigned_to,
+      cases(operation_id)
+    `)
     .eq('id', id)
     .single()
 
@@ -29,6 +38,31 @@ export default async function EstimativaPage({ params }: { params: Promise<{ id:
 
   if (!docIsVisible(access, doc.operation_id ?? null, caseOpId)) {
     redirect('/acesso-negado')
+  }
+
+  // ── Determinar se o usuário pode decidir neste orçamento ─────────────────
+  // Admin: sempre pode. Supervisor: apenas se tem vínculo ativo com a operação.
+  const effectiveOpId = doc.operation_id ?? caseOpId
+  const canDecide =
+    access.role === 'admin' ||
+    (access.role === 'supervisor' &&
+      effectiveOpId !== null &&
+      access.opIds.includes(effectiveOpId))
+
+  // ── Responsável: submitted_by ?? submitted_by_assigned_to ────────────────
+  const responsibleUserId: string | null =
+    doc.submitted_by ?? doc.submitted_by_assigned_to ?? null
+  const hasResponsible = responsibleUserId !== null
+
+  // Buscar nome do responsável via perfis (display_name ou email)
+  let responsibleName: string | null = null
+  if (responsibleUserId) {
+    const { data: perfil } = await supabase
+      .from('perfis')
+      .select('display_name, email')
+      .eq('id', responsibleUserId)
+      .single()
+    responsibleName = (perfil as any)?.display_name ?? (perfil as any)?.email ?? null
   }
 
   // ── Carregar dados complementares ────────────────────────────────────────
@@ -48,13 +82,23 @@ export default async function EstimativaPage({ params }: { params: Promise<{ id:
   const meta = (doc.snapshot as { meta?: Record<string, string> } | null)?.meta ?? {}
 
   return (
-    <EstimativaShell
-      doc={doc}
-      items={itemsRes.data ?? []}
-      customer={customerRes.data}
-      vehicle={vehicleRes.data}
-      caso={casoRes.data}
-      meta={meta}
-    />
+    <>
+      <EstimativaReviewBar
+        documentId={id}
+        submissionVersion={(doc as any).submission_version ?? 0}
+        approvalStatus={(doc as any).approval_status ?? 'draft'}
+        canDecide={canDecide}
+        responsibleName={responsibleName}
+        hasResponsible={hasResponsible}
+      />
+      <EstimativaShell
+        doc={doc}
+        items={itemsRes.data ?? []}
+        customer={customerRes.data}
+        vehicle={vehicleRes.data}
+        caso={casoRes.data}
+        meta={meta}
+      />
+    </>
   )
 }

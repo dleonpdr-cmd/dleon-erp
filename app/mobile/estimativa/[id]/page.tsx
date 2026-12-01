@@ -23,6 +23,7 @@ export default async function EstimativaMobilePage({
       id,
       doc_number,
       approval_status,
+      submission_version,
       operation_id,
       case_id,
       cases (
@@ -63,6 +64,7 @@ export default async function EstimativaMobilePage({
       vehicleLabel={vehicleLabel}
       operationLabel={operationLabel}
       approvalStatus={doc.approval_status ?? 'draft'}
+      submissionVersion={(doc as any).submission_version ?? 0}
     />
   )
 }

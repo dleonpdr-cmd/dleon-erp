@@ -37,6 +37,7 @@ interface VehicleMapProps {
   vehicleLabel: string    // "CD-5678 · Honda Fit"
   operationLabel: string  // "OP-2026-08 · Kansai"
   approvalStatus: string
+  submissionVersion: number
 }
 
 // ─── Dados dos painéis (SVG viewBox 0 0 1024 1536) ───────────────────────────
@@ -140,6 +141,7 @@ export default function VehicleMap({
   vehicleLabel,
   operationLabel,
   approvalStatus,
+  submissionVersion: _submissionVersion,  // recebido da página; usado pelo VehicleMapRevisao
 }: VehicleMapProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()

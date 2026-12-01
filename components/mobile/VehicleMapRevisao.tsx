@@ -27,7 +27,7 @@ const ALL_PANELS = [
 ]
 
 const STEP_MAP: Record<string, number> = {
-  pending: 0, draft: 0, submitted: 1, approved: 2, issued: 3, sent: 4,
+  pending: 0, draft: 0, revision_requested: 0, submitted: 1, approved: 2, issued: 3, sent: 4,
 }
 
 const STEPS = ['Rascunho', 'Revisão', 'Aprovado', 'Emitido', 'Enviado']
@@ -54,6 +54,8 @@ interface Props {
   documentId: string
   vehicleLabel: string
   approvalStatus: string
+  submissionVersion: number
+  revisionNote: string | null
   items: Item[]
 }
 
@@ -72,7 +74,7 @@ function fmtPrice(yen: number) {
 
 // ─── Componente ────────────────────────────────────────────────────────────────
 
-export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalStatus, items }: Props) {
+export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalStatus, submissionVersion, revisionNote, items }: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [flash, setFlash] = useState('')
@@ -101,9 +103,11 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
   const stepIdx = STEP_MAP[approvalStatus] ?? 0
   const isAlreadyReviewed = stepIdx >= 1
 
+  const isRevisionRequested = approvalStatus === 'revision_requested'
+
   const handleFinalizar = () => {
     startTransition(async () => {
-      const { error } = await finalizarEstimativaMobile(documentId)
+      const { error } = await finalizarEstimativaMobile(documentId, submissionVersion)
       if (error) {
         setFlash('Erro: ' + error)
         setTimeout(() => setFlash(''), 4000)
@@ -286,6 +290,18 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
         }
         .vr-item-price.zero { color: var(--vr-muted); }
 
+        /* Revision note banner */
+        .vr-revision-note {
+          margin: 12px 16px; padding: 12px 14px;
+          background: #2a1a0a; border: 1px solid #FF6B00;
+          border-radius: 10px; font-size: 13px; line-height: 1.5;
+        }
+        .vr-revision-note strong {
+          display: block; color: var(--vr-orange); margin-bottom: 4px; font-size: 12px;
+          text-transform: uppercase; letter-spacing: .04em;
+        }
+        .vr-revision-note p { margin: 0; color: var(--vr-text); }
+
         /* Flash */
         .vr-flash {
           position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%);
@@ -344,6 +360,14 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
             )
           })}
         </div>
+
+        {/* Motivo de devolução */}
+        {isRevisionRequested && revisionNote && (
+          <div className="vr-revision-note">
+            <strong>Motivo da devolução</strong>
+            <p>{revisionNote}</p>
+          </div>
+        )}
 
         {/* Stats */}
         <div className="vr-stats">
@@ -435,7 +459,11 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
             onClick={handleFinalizar}
             disabled={isPending}
           >
-            {isPending ? 'Enviando…' : 'Finalizar orçamento →'}
+            {isPending
+              ? 'Enviando…'
+              : isRevisionRequested
+                ? 'Reenviar orçamento →'
+                : 'Finalizar orçamento →'}
           </button>
         )}
         <button className="vr-btn-voltar" onClick={() => router.back()}>

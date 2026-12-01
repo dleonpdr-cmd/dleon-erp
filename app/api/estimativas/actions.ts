@@ -360,37 +360,21 @@ export async function saveVehicleMapPanel(params: {
   price: number
   damageLevel: 'Leve' | 'Médio' | 'Grave' | null
 }): Promise<{ error?: string }> {
-  // Autorização: técnico com permissão e membro ativo da operação
-  const auth = await checkEstimativaAccess(params.documentId)
-  if (!auth.authorized) return { error: auth.reason }
-
+  // Delega à função save_panel_for_review (SECURITY DEFINER):
+  //   • FOR UPDATE no documento (serializa com submit_estimate)
+  //   • Bloqueia edição em 'submitted' e 'approved'
+  //   • Após devolução ('revision_requested'): exige o responsável efetivo
+  //   • Valida membro ativo + permissão can_create_individual_estimate
   const supabase = await createSupabaseServerClient()
-
-  // Remove linha existente para este painel (upsert manual)
-  await supabase
-    .from('document_items')
-    .delete()
-    .eq('document_id', params.documentId)
-    .eq('part_id', params.partId)
-
-  // Insere nova linha apenas se o painel foi avaliado
-  if (params.state !== 'none') {
-    const { error } = await supabase.from('document_items').insert({
-      document_id: params.documentId,
-      part_id: params.partId,
-      part_label: params.partLabel,
-      item_type: 'pdr_repair',
-      section: 'pdr',
-      damage_level: params.damageLevel,
-      unit_price: params.price,
-      quantity: 1,
-      subtotal: params.price,
-      original_price: params.price,
-      source_type: 'mobile_estimate',
-      sort_order: 0,
-    })
-    if (error) return { error: error.message }
-  }
+  const { error } = await supabase.rpc('save_panel_for_review', {
+    p_document_id:  params.documentId,
+    p_part_id:      params.partId,
+    p_part_label:   params.partLabel,
+    p_state:        params.state,
+    p_price:        params.price,
+    p_damage_level: params.damageLevel ?? null,
+  })
+  if (error) return { error: error.message }
 
   revalidatePath(`/mobile/estimativa/${params.documentId}`)
   return {}
@@ -412,140 +396,26 @@ export async function saveVehicleMapPanel(params: {
 //   • A operação é resolvida por: documents.operation_id ?? cases.operation_id
 //   • Se nenhum vínculo existir, o envio é bloqueado com mensagem ao administrador
 //
-// Garantias:
-//   • doc_type = 'estimate' é exigido — outros tipos de documento são bloqueados
-//   • Avaliação sem dano (unit_price = 0) é aceita — exige ao menos 1 painel avaliado
-//   • submitted_at e submitted_by são gravados junto com approval_status = 'submitted'
-//   • o UPDATE usa .in('approval_status', [...]) como segundo filtro para garantir
-//     atomicidade — um segundo clique após o primeiro envio retorna 0 linhas e
-//     exibe mensagem clara ao usuário, sem sobrescrever os dados do primeiro envio
-//   • document_events: fora do escopo desta etapa (a ser definido separadamente)
+// Garantias (Etapa 5 — via RPC submit_estimate):
+//   • doc_type = 'estimate' é exigido pela RPC
+//   • Regra de elegibilidade de 'pending' legado preservada no banco
+//   • Reenvio após devolução: só o responsável efetivo (submitted_by ?? assigned_to)
+//   • FOR UPDATE no documento: serializa com save_panel_for_review
+//   • UPDATE + INSERT de evento em uma única transação (rollback automático)
+//   • submission_version incrementado a cada envio (otimistic lock)
 
 export async function finalizarEstimativaMobile(
-  documentId: string
+  documentId: string,
+  submissionVersion: number = 0,
 ): Promise<{ error?: string }> {
+  // Delega à RPC submit_estimate (SECURITY DEFINER).
+  // submissionVersion: carregado da página com o doc; 0 para rascunhos novos.
   const supabase = await createSupabaseServerClient()
-
-  // 1. Autenticação
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { error: 'Não autenticado' }
-
-  // 2. Buscar o documento (somente estimativas; inclui fallback de operação via case)
-  const { data: doc } = await supabase
-    .from('documents')
-    .select('id, approval_status, doc_type, operation_id, case_id, cases(operation_id)')
-    .eq('id', documentId)
-    .eq('doc_type', 'estimate')
-    .single()
-
-  if (!doc) return { error: 'Orçamento não encontrado' }
-
-  // 3. Verificar elegibilidade por estado
-  const estadosElegiveis: string[] = ['draft', 'pending']
-
-  if (!estadosElegiveis.includes(doc.approval_status)) {
-    if (doc.approval_status === 'submitted') {
-      return { error: 'Este orçamento já foi enviado para revisão' }
-    }
-    return { error: 'Este orçamento não pode ser enviado no estado atual' }
-  }
-
-  // 4. Resolver operação do documento (documents.operation_id ?? cases.operation_id)
-  //    O PostgREST retorna a relação como array; pegamos o primeiro elemento se existir.
-  const rawCases = doc.cases as unknown
-  const caseOpId: string | null =
-    Array.isArray(rawCases)
-      ? ((rawCases[0] as { operation_id: string | null } | undefined)?.operation_id ?? null)
-      : ((rawCases as { operation_id: string | null } | null)?.operation_id ?? null)
-  const operationId: string | null = (doc as any).operation_id ?? caseOpId ?? null
-
-  if (!operationId) {
-    return { error: 'Este orçamento não está vinculado a uma operação. Contate o administrador.' }
-  }
-
-  // 5. Autorização: o usuário deve ser técnico e membro ativo da operação do orçamento
-  const { data: tech } = await supabase
-    .from('technicians')
-    .select('id')
-    .eq('user_id', user.id)
-    .single()
-
-  if (!tech) {
-    return { error: 'Usuário não cadastrado como técnico' }
-  }
-
-  const { data: member } = await supabase
-    .from('operation_members')
-    .select('id')
-    .eq('technician_id', tech.id)
-    .eq('operation_id', operationId)
-    .is('left_at', null)
-    .single()
-
-  if (!member) {
-    return { error: 'Você não é membro ativo da operação deste orçamento' }
-  }
-
-  // 6. Verificar permissão can_create_individual_estimate
-  const { data: estimPerm } = await supabase
-    .from('technician_permissions')
-    .select('permission')
-    .eq('technician_id', tech.id)
-    .eq('permission', 'can_create_individual_estimate')
-    .single()
-
-  if (!estimPerm) {
-    return { error: 'Você não tem permissão para enviar orçamentos individuais' }
-  }
-
-  // 7. Para 'pending': confirmar que é um orçamento mobile legado (source_type check)
-  //    (tem ao menos um item com source_type = 'mobile_estimate')
-  if (doc.approval_status === 'pending') {
-    const { count } = await supabase
-      .from('document_items')
-      .select('*', { count: 'exact', head: true })
-      .eq('document_id', documentId)
-      .eq('source_type', 'mobile_estimate')
-
-    if (!count || count === 0) {
-      return { error: 'Este orçamento não foi criado pelo app mobile e não pode ser enviado por aqui' }
-    }
-  }
-
-  // 8. Verificar que há ao menos um painel mobile avaliado (qualquer preço, incluindo ¥0 — sem dano é aceito)
-  const { count: itemCount } = await supabase
-    .from('document_items')
-    .select('*', { count: 'exact', head: true })
-    .eq('document_id', documentId)
-    .eq('source_type', 'mobile_estimate')
-
-  if (!itemCount || itemCount === 0) {
-    return { error: 'Avalie ao menos um painel antes de enviar' }
-  }
-
-  // 9. UPDATE atômico: o segundo filtro .in() garante que só altera se
-  //    ainda estiver em estado elegível — protege contra envio duplo.
-  //    submitted_at e submitted_by do primeiro envio são preservados:
-  //    se o status já saiu dos estados elegíveis, o UPDATE não executa.
-  const now = new Date().toISOString()
-
-  const { data: updated, error } = await supabase
-    .from('documents')
-    .update({
-      approval_status: 'submitted',
-      submitted_at: now,
-      submitted_by: user.id,
-    })
-    .eq('id', documentId)
-    .in('approval_status', estadosElegiveis)
-    .select('id')
-
+  const { error } = await supabase.rpc('submit_estimate', {
+    p_document_id:      documentId,
+    p_expected_version: submissionVersion,
+  })
   if (error) return { error: error.message }
-
-  // 10. Confirmar que exatamente 1 linha foi alterada
-  if (!updated || updated.length === 0) {
-    return { error: 'O orçamento foi alterado por outro processo. Recarregue e tente novamente.' }
-  }
 
   revalidatePath(`/mobile/estimativa/${documentId}`)
   revalidatePath(`/mobile/estimativa/${documentId}/revisao`)

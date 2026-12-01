@@ -22,6 +22,8 @@ export default async function RevisaoPage({
       id,
       doc_number,
       approval_status,
+      submission_version,
+      revision_note,
       operation_id,
       case_id,
       cases (
@@ -52,6 +54,8 @@ export default async function RevisaoPage({
       documentId={id}
       vehicleLabel={vehicleLabel}
       approvalStatus={doc.approval_status ?? 'pending'}
+      submissionVersion={(doc as any).submission_version ?? 0}
+      revisionNote={(doc as any).revision_note ?? null}
       items={(items ?? []) as Array<{
         part_id: string
         part_label: string | null
