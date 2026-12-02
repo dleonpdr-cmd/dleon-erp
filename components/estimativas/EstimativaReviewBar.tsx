@@ -19,6 +19,7 @@ interface Props {
   documentId: string
   submissionVersion: number
   approvalStatus: string
+  pricingDelegated?: boolean  // true = fluxo sem preço (016); oculta Aprovar
   canDecide: boolean          // admin ou supervisor com vínculo na operação
   responsibleName: string | null
   hasResponsible: boolean
@@ -43,6 +44,7 @@ export default function EstimativaReviewBar({
   documentId,
   submissionVersion,
   approvalStatus,
+  pricingDelegated = false,
   canDecide,
   responsibleName,
   hasResponsible,
@@ -56,6 +58,8 @@ export default function EstimativaReviewBar({
   const statusInfo = STATUS_LABEL[approvalStatus] ?? { label: approvalStatus, color: '#888' }
   const isSubmitted = approvalStatus === 'submitted'
   const isPricingPending = approvalStatus === 'pricing_pending'
+  // submitted + pricing_delegated=true → aguardando precificação; Aprovar não disponível
+  const isSubmittedForPricing = isSubmitted && pricingDelegated
 
   function showFlash(msg: string, ok: boolean) {
     setFlash({ msg, ok })
@@ -221,25 +225,34 @@ export default function EstimativaReviewBar({
           </div>
         )}
 
-        {/* Aviso: em precificação (versão de rollback — funcionalidade temporariamente indisponível) */}
-        {isPricingPending && (
+        {/* Banner: submitted + pricing_delegated=true (aguarda precificação pelo escritório) */}
+        {isSubmittedForPricing && canDecide && (
           <div className="erb-pricing-notice">
-            ⏳ Avaliação recebida — precificação temporariamente indisponível nesta versão do app.
-            Status, valores e histórico estão preservados no banco. Aguarde a publicação do novo app
-            para concluir a precificação.
+            ⏳ Avaliação recebida — precificação pelo escritório temporariamente indisponível nesta
+            versão do app. É possível devolver para correção. Aguarde o novo app para definir os valores.
           </div>
         )}
 
-        {/* Botões de decisão */}
+        {/* Banner: pricing_pending (precificação já iniciada — versão de rollback) */}
+        {isPricingPending && (
+          <div className="erb-pricing-notice">
+            ⏳ Avaliação em precificação — funcionalidade temporariamente indisponível nesta versão do
+            app. Status, valores e histórico estão preservados no banco. Aguarde o novo app.
+          </div>
+        )}
+
+        {/* Botões de decisão — Aprovar só para fluxo legado (pricing_delegated=false) */}
         {isSubmitted && canDecide && (
           <div className="erb-actions">
-            <button
-              className="erb-btn approve"
-              onClick={handleApprove}
-              disabled={isPending}
-            >
-              {isPending ? 'Aguarde…' : '✓ Aprovar'}
-            </button>
+            {!pricingDelegated && (
+              <button
+                className="erb-btn approve"
+                onClick={handleApprove}
+                disabled={isPending}
+              >
+                {isPending ? 'Aguarde…' : '✓ Aprovar'}
+              </button>
+            )}
             <button
               className="erb-btn return"
               onClick={() => setShowReturnModal(true)}

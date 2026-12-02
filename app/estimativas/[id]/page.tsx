@@ -87,6 +87,7 @@ export default async function EstimativaPage({ params }: { params: Promise<{ id:
         documentId={id}
         submissionVersion={(doc as any).submission_version ?? 0}
         approvalStatus={(doc as any).approval_status ?? 'draft'}
+        pricingDelegated={(doc as any).pricing_delegated ?? false}
         canDecide={canDecide}
         responsibleName={responsibleName}
         hasResponsible={hasResponsible}
