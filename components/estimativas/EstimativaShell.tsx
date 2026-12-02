@@ -14,7 +14,7 @@ export type DocItem = {
   description?: string
   dent_count: number
   unit_price: number
-  subtotal: number
+  subtotal: number | null
   source_type?: string
   original_price?: number
   notes?: string
@@ -59,7 +59,8 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
   const taxAmt   = Math.round(subtotal * 0.1)
   const total    = subtotal + taxAmt
 
-  const fmt = (n: number) => '¥' + n.toLocaleString('ja-JP')
+  const fmt = (n: number | null | undefined) =>
+    n == null || isNaN(n as number) ? '—' : '¥' + n.toLocaleString('ja-JP')
 
   const today  = new Date()
   const wareki = `令和${today.getFullYear() - 2018}年${today.getMonth() + 1}月${today.getDate()}日`
@@ -103,7 +104,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
           <tr key={i}>
             <td style={TD}>{it.description || it.part_label || '—'}</td>
             <td style={TDR}>{fmt(it.subtotal)}</td>
-            <td style={TDR}>{fmt(Math.round(it.subtotal * 1.1))}</td>
+            <td style={TDR}>{fmt(it.subtotal == null ? null : Math.round(it.subtotal * 1.1))}</td>
           </tr>
         ))}
         <tr>
@@ -199,7 +200,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
                   <td style={TD}>{it.part_label || it.description || '—'}</td>
                   <td style={TDR}>{it.dent_count}{'発'}</td>
                   <td style={TDR}>{fmt(it.subtotal)}</td>
-                  <td style={TDR}>{fmt(Math.round(it.subtotal * 1.1))}</td>
+                  <td style={TDR}>{fmt(it.subtotal == null ? null : Math.round(it.subtotal * 1.1))}</td>
                 </tr>
               ))}
               <tr>

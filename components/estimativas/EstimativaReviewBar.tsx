@@ -34,6 +34,7 @@ const STATUS_LABEL: Record<string, { label: string; color: string }> = {
   approved:           { label: 'Aprovado',          color: '#1D9E75' },
   issued:             { label: 'Emitido',           color: '#1D9E75' },
   sent:               { label: 'Enviado',           color: '#1D9E75' },
+  pricing_pending:    { label: 'Em precificação',   color: '#888'    },
 }
 
 // ─── Componente ───────────────────────────────────────────────────────────────
@@ -54,6 +55,7 @@ export default function EstimativaReviewBar({
 
   const statusInfo = STATUS_LABEL[approvalStatus] ?? { label: approvalStatus, color: '#888' }
   const isSubmitted = approvalStatus === 'submitted'
+  const isPricingPending = approvalStatus === 'pricing_pending'
 
   function showFlash(msg: string, ok: boolean) {
     setFlash({ msg, ok })
@@ -141,6 +143,13 @@ export default function EstimativaReviewBar({
           border-radius: 6px; color: #92400E;
         }
 
+        .erb-pricing-notice {
+          font-size: 12px; padding: 7px 14px;
+          background: #F3F4F6; border: 1px solid #D1D5DB;
+          border-radius: 6px; color: #374151;
+          display: flex; align-items: center; gap: 6px;
+        }
+
         .erb-flash {
           position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
           padding: 10px 20px; border-radius: 20px;
@@ -209,6 +218,15 @@ export default function EstimativaReviewBar({
         {!hasResponsible && canDecide && isSubmitted && (
           <div className="erb-warn">
             ⚠ Sem responsável definido — atribua um técnico antes de devolver.
+          </div>
+        )}
+
+        {/* Aviso: em precificação (versão de rollback — funcionalidade temporariamente indisponível) */}
+        {isPricingPending && (
+          <div className="erb-pricing-notice">
+            ⏳ Avaliação recebida — precificação temporariamente indisponível nesta versão do app.
+            Status, valores e histórico estão preservados no banco. Aguarde a publicação do novo app
+            para concluir a precificação.
           </div>
         )}
 
