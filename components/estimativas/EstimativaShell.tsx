@@ -15,7 +15,7 @@ export type DocItem = {
   description?: string
   dent_count: number
   unit_price: number | null  // null = A definir (pricing_delegated flow)
-  subtotal: number
+  subtotal: number | null    // null quando unit_price ainda não definido
   source_type?: string
   original_price?: number
   notes?: string
@@ -53,7 +53,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
   const anc  = items.filter(it => it.section === 'ancillary')
   const trav = items.filter(it => it.section === 'travel')
 
-  const sumS     = (arr: DocItem[]) => arr.reduce((s, it) => s + (it.subtotal || 0), 0)
+  const sumS     = (arr: DocItem[]) => arr.reduce((s, it) => s + (it.subtotal ?? 0), 0)
   const pdrSub   = sumS(pdr)
   const ancSub   = sumS(anc)
   const travSub  = sumS(trav)
@@ -62,7 +62,9 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
   const taxAmt   = Math.round(subtotal * 0.1)
   const total    = subtotal + taxAmt
 
-  const fmt = (n: number) => '¥' + n.toLocaleString('ja-JP')
+  // Aceita null/undefined — exibe '—' quando preço ainda não foi definido
+  const fmt = (n: number | null | undefined) =>
+    n == null || isNaN(n as number) ? '—' : '¥' + n.toLocaleString('ja-JP')
 
   const today  = new Date()
   const wareki = `令和${today.getFullYear() - 2018}年${today.getMonth() + 1}月${today.getDate()}日`
@@ -106,7 +108,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
           <tr key={i}>
             <td style={TD}>{it.description || it.part_label || '—'}</td>
             <td style={TDR}>{fmt(it.subtotal)}</td>
-            <td style={TDR}>{fmt(Math.round(it.subtotal * 1.1))}</td>
+            <td style={TDR}>{fmt(it.subtotal == null ? null : Math.round(it.subtotal * 1.1))}</td>
           </tr>
         ))}
         <tr>
@@ -202,7 +204,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
                   <td style={TD}>{it.part_label || it.description || '—'}</td>
                   <td style={TDR}>{it.dent_count}{'発'}</td>
                   <td style={TDR}>{fmt(it.subtotal)}</td>
-                  <td style={TDR}>{fmt(Math.round(it.subtotal * 1.1))}</td>
+                  <td style={TDR}>{fmt(it.subtotal == null ? null : Math.round(it.subtotal * 1.1))}</td>
                 </tr>
               ))}
               <tr>
@@ -490,7 +492,8 @@ D'LEON`
   const subtotal = items.reduce((s, it) => s + (it.subtotal || 0), 0)
   const taxAmt   = Math.round(subtotal * 0.1)
   const total    = subtotal + taxAmt
-  const fmt      = (n: number) => '¥' + n.toLocaleString('ja-JP')
+  const fmt      = (n: number | null | undefined) =>
+    n == null || isNaN(n as number) ? '—' : '¥' + n.toLocaleString('ja-JP')
 
   const pdrItems  = items.filter(it => it.section === 'pdr')
   const ancItems  = items.filter(it => it.section === 'ancillary')
