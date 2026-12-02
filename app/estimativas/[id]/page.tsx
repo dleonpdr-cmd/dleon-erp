@@ -90,6 +90,7 @@ export default async function EstimativaPage({ params }: { params: Promise<{ id:
         canDecide={canDecide}
         responsibleName={responsibleName}
         hasResponsible={hasResponsible}
+        pricingDelegated={(doc as any).pricing_delegated ?? false}
       />
       <EstimativaShell
         doc={doc}

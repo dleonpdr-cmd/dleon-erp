@@ -11,7 +11,7 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { approveEstimate, returnEstimate } from '@/lib/estimativa-review'
+import { approveEstimate, returnEstimate, startPricing, confirmEstimatePricing } from '@/lib/estimativa-review'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -22,18 +22,21 @@ interface Props {
   canDecide: boolean          // admin ou supervisor com vínculo na operação
   responsibleName: string | null
   hasResponsible: boolean
+  pricingDelegated?: boolean  // true = novo fluxo sem preço no mobile
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const STATUS_LABEL: Record<string, { label: string; color: string }> = {
-  draft:              { label: 'Rascunho',         color: '#888'    },
-  pending:            { label: 'Pendente',          color: '#888'    },
-  submitted:          { label: 'Aguardando revisão', color: '#FF6B00' },
+  draft:              { label: 'Rascunho',           color: '#888'    },
+  pending:            { label: 'Pendente',            color: '#888'    },
+  submitted:          { label: 'Aguardando revisão',  color: '#FF6B00' },
+  pricing_pending:    { label: 'Em precificação',     color: '#a259ff' },
   revision_requested: { label: 'Aguardando correção', color: '#E24B4A' },
-  approved:           { label: 'Aprovado',          color: '#1D9E75' },
-  issued:             { label: 'Emitido',           color: '#1D9E75' },
-  sent:               { label: 'Enviado',           color: '#1D9E75' },
+  returned:           { label: 'Devolvido',           color: '#E24B4A' },
+  approved:           { label: 'Aprovado',            color: '#1D9E75' },
+  issued:             { label: 'Emitido',             color: '#1D9E75' },
+  sent:               { label: 'Enviado',             color: '#1D9E75' },
 }
 
 // ─── Componente ───────────────────────────────────────────────────────────────
@@ -45,28 +48,60 @@ export default function EstimativaReviewBar({
   canDecide,
   responsibleName,
   hasResponsible,
+  pricingDelegated = false,
 }: Props) {
   const router = useRouter()
-  const [isPending, startTransition] = useTransition()
+  const [isPending, startPendingTransition] = useTransition()
   const [showReturnModal, setShowReturnModal] = useState(false)
   const [returnNote, setReturnNote] = useState('')
   const [flash, setFlash] = useState<{ msg: string; ok: boolean } | null>(null)
 
   const statusInfo = STATUS_LABEL[approvalStatus] ?? { label: approvalStatus, color: '#888' }
   const isSubmitted = approvalStatus === 'submitted'
+  const isPricingPending = approvalStatus === 'pricing_pending'
+
+  // Quais botões de decisão mostrar
+  const showDecisionButtons = canDecide && (isSubmitted || isPricingPending)
 
   function showFlash(msg: string, ok: boolean) {
     setFlash({ msg, ok })
     setTimeout(() => setFlash(null), 4000)
   }
 
+  // Fluxo legado: aprovar direto
   function handleApprove() {
-    startTransition(async () => {
+    startPendingTransition(async () => {
       const { error } = await approveEstimate(documentId, submissionVersion)
       if (error) {
         showFlash('Erro: ' + error, false)
       } else {
         showFlash('Orçamento aprovado.', true)
+        router.refresh()
+      }
+    })
+  }
+
+  // Novo fluxo: iniciar precificação (submitted → pricing_pending)
+  function handleStartPricing() {
+    startPendingTransition(async () => {
+      const { error } = await startPricing(documentId)
+      if (error) {
+        showFlash('Erro: ' + error, false)
+      } else {
+        showFlash('Precificação iniciada.', true)
+        router.refresh()
+      }
+    })
+  }
+
+  // Novo fluxo: confirmar orçamento (pricing_pending → approved)
+  function handleConfirmPricing() {
+    startPendingTransition(async () => {
+      const { error } = await confirmEstimatePricing(documentId, submissionVersion)
+      if (error) {
+        showFlash('Erro: ' + error, false)
+      } else {
+        showFlash('Orçamento confirmado e aprovado.', true)
         router.refresh()
       }
     })
@@ -81,7 +116,7 @@ export default function EstimativaReviewBar({
       showFlash(`Motivo muito longo (${returnNote.trim().length}/500 caracteres).`, false)
       return
     }
-    startTransition(async () => {
+    startPendingTransition(async () => {
       const { error } = await returnEstimate(documentId, submissionVersion, returnNote)
       if (error) {
         showFlash('Erro: ' + error, false)
@@ -130,10 +165,14 @@ export default function EstimativaReviewBar({
           border: none; transition: opacity .15s;
         }
         .erb-btn:disabled { opacity: .5; cursor: not-allowed; }
-        .erb-btn.approve { background: #1D9E75; color: #fff; }
-        .erb-btn.approve:not(:disabled):hover { opacity: .85; }
-        .erb-btn.return  { background: #FEE2E2; color: #B91C1C; }
-        .erb-btn.return:not(:disabled):hover  { background: #FECACA; }
+        .erb-btn.approve  { background: #1D9E75; color: #fff; }
+        .erb-btn.approve:not(:disabled):hover  { opacity: .85; }
+        .erb-btn.pricing  { background: #a259ff; color: #fff; }
+        .erb-btn.pricing:not(:disabled):hover  { opacity: .85; }
+        .erb-btn.confirm  { background: #1D9E75; color: #fff; }
+        .erb-btn.confirm:not(:disabled):hover  { opacity: .85; }
+        .erb-btn.return   { background: #FEE2E2; color: #B91C1C; }
+        .erb-btn.return:not(:disabled):hover   { background: #FECACA; }
 
         .erb-warn {
           font-size: 12px; padding: 6px 12px;
@@ -213,15 +252,39 @@ export default function EstimativaReviewBar({
         )}
 
         {/* Botões de decisão */}
-        {isSubmitted && canDecide && (
+        {showDecisionButtons && (
           <div className="erb-actions">
-            <button
-              className="erb-btn approve"
-              onClick={handleApprove}
-              disabled={isPending}
-            >
-              {isPending ? 'Aguarde…' : '✓ Aprovar'}
-            </button>
+            {/* submitted + legado → Aprovar */}
+            {isSubmitted && !pricingDelegated && (
+              <button
+                className="erb-btn approve"
+                onClick={handleApprove}
+                disabled={isPending}
+              >
+                {isPending ? 'Aguarde…' : '✓ Aprovar'}
+              </button>
+            )}
+            {/* submitted + novo fluxo → Iniciar precificação */}
+            {isSubmitted && pricingDelegated && (
+              <button
+                className="erb-btn pricing"
+                onClick={handleStartPricing}
+                disabled={isPending}
+              >
+                {isPending ? 'Aguarde…' : '¥ Iniciar precificação'}
+              </button>
+            )}
+            {/* pricing_pending → Confirmar orçamento */}
+            {isPricingPending && pricingDelegated && (
+              <button
+                className="erb-btn confirm"
+                onClick={handleConfirmPricing}
+                disabled={isPending}
+              >
+                {isPending ? 'Aguarde…' : '✓ Confirmar orçamento'}
+              </button>
+            )}
+            {/* Devolver disponível em submitted e pricing_pending */}
             <button
               className="erb-btn return"
               onClick={() => setShowReturnModal(true)}

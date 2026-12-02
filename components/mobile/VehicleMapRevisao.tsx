@@ -27,10 +27,20 @@ const ALL_PANELS = [
 ]
 
 const STEP_MAP: Record<string, number> = {
-  pending: 0, draft: 0, revision_requested: 0, submitted: 1, approved: 2, issued: 3, sent: 4,
+  pending: 0, draft: 0, revision_requested: 0, returned: 0,
+  submitted: 1, pricing_pending: 1, approved: 2, issued: 3, sent: 4,
 }
 
 const STEPS = ['Rascunho', 'Revisão', 'Aprovado', 'Emitido', 'Enviado']
+
+type VehicleCondition = 'bom' | 'regular' | 'ruim' | 'nao_avaliado' | ''
+
+const CONDITION_OPTIONS: { value: VehicleCondition; label: string }[] = [
+  { value: 'bom',         label: 'Bom' },
+  { value: 'regular',     label: 'Regular' },
+  { value: 'ruim',        label: 'Ruim' },
+  { value: 'nao_avaliado', label: 'Não foi possível avaliar' },
+]
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────────
 
@@ -41,6 +51,8 @@ interface Item {
   part_label: string | null
   damage_level: string | null
   unit_price: number
+  dent_count?: number | null
+  press_line?: boolean | null
 }
 
 interface EvaluatedPanel {
@@ -48,6 +60,8 @@ interface EvaluatedPanel {
   name: string
   state: PanelState
   price: number
+  dentCount: number
+  pressLine: boolean
 }
 
 interface Props {
@@ -57,6 +71,9 @@ interface Props {
   submissionVersion: number
   revisionNote: string | null
   items: Item[]
+  pricingDelegated?: boolean
+  initialVehicleCondition?: string | null
+  initialVehicleNotes?: string | null
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
@@ -74,11 +91,27 @@ function fmtPrice(yen: number) {
 
 // ─── Componente ────────────────────────────────────────────────────────────────
 
-export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalStatus, submissionVersion, revisionNote, items }: Props) {
+export default function VehicleMapRevisao({
+  documentId,
+  vehicleLabel,
+  approvalStatus,
+  submissionVersion,
+  revisionNote,
+  items,
+  pricingDelegated = false,
+  initialVehicleCondition,
+  initialVehicleNotes,
+}: Props) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [flash, setFlash] = useState('')
   const [done, setDone] = useState(false)
+
+  // Estado geral do veículo (novo fluxo)
+  const [vehicleCondition, setVehicleCondition] = useState<VehicleCondition>(
+    (initialVehicleCondition as VehicleCondition) ?? ''
+  )
+  const [vehicleNotes, setVehicleNotes] = useState(initialVehicleNotes ?? '')
 
   // Monta map de itens por part_id
   const itemMap = Object.fromEntries(items.map(it => [it.part_id, it]))
@@ -89,6 +122,8 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
     name: PANEL_NAMES[it.part_id] ?? it.part_label ?? it.part_id,
     state: stateFromItem(it),
     price: it.unit_price,
+    dentCount: it.dent_count ?? 0,
+    pressLine: it.press_line ?? false,
   }))
 
   // Painéis não avaliados
@@ -101,13 +136,29 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
   const total       = items.reduce((s, it) => s + it.unit_price, 0)
 
   const stepIdx = STEP_MAP[approvalStatus] ?? 0
-  const isAlreadyReviewed = stepIdx >= 1
+  const isAlreadyReviewed = stepIdx >= 1 && !['submitted', 'pricing_pending'].includes(approvalStatus)
 
-  const isRevisionRequested = approvalStatus === 'revision_requested'
+  const isRevisionRequested = approvalStatus === 'revision_requested' || approvalStatus === 'returned'
+
+  // Validação do novo fluxo
+  const conditionMissing = pricingDelegated && vehicleCondition === ''
+  const notesMissing = pricingDelegated && vehicleCondition === 'nao_avaliado' && vehicleNotes.trim() === ''
+  const canSubmit = !conditionMissing && !notesMissing
 
   const handleFinalizar = () => {
+    if (pricingDelegated && !canSubmit) {
+      if (conditionMissing) setFlash('Selecione o estado geral do veículo')
+      else if (notesMissing) setFlash('Informe o motivo ao selecionar "Não foi possível avaliar"')
+      return
+    }
+
     startTransition(async () => {
-      const { error } = await finalizarEstimativaMobile(documentId, submissionVersion)
+      const { error } = await finalizarEstimativaMobile(
+        documentId,
+        submissionVersion,
+        pricingDelegated ? vehicleCondition || undefined : undefined,
+        pricingDelegated ? (vehicleNotes.trim() || undefined) : undefined,
+      )
       if (error) {
         setFlash('Erro: ' + error)
         setTimeout(() => setFlash(''), 4000)
@@ -140,7 +191,7 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
         `}</style>
         <div className="vr-success">
           <div className="vr-success-icon">✓</div>
-          <h2>Orçamento enviado!</h2>
+          <h2>{pricingDelegated ? 'Avaliação enviada!' : 'Orçamento enviado!'}</h2>
           <p>Redirecionando para o início…</p>
         </div>
       </>
@@ -168,7 +219,7 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
           background: var(--vr-bg);
           color: var(--vr-text);
           font-family: system-ui, -apple-system, sans-serif;
-          padding-bottom: 110px;
+          padding-bottom: 130px;
         }
 
         /* Header */
@@ -237,7 +288,7 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
         .vr-stat b   { display: block; font-size: 20px; font-weight: 700; line-height: 1; }
         .vr-stat span { font-size: 10px; color: var(--vr-muted); margin-top: 2px; display: block; }
 
-        /* Total */
+        /* Total (fluxo legado apenas) */
         .vr-total {
           margin: 12px 20px 0;
           background: var(--vr-card);
@@ -248,6 +299,51 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
         }
         .vr-total-label { font-size: 12px; color: var(--vr-muted); }
         .vr-total-value { font-size: 22px; font-weight: 700; color: var(--vr-orange); }
+
+        /* Estado geral do veículo (novo fluxo) */
+        .vr-condition {
+          margin: 16px 20px 0;
+          background: var(--vr-card);
+          border: 1px solid var(--vr-border);
+          border-radius: 10px;
+          padding: 14px 16px;
+        }
+        .vr-condition-title {
+          font-size: 12px; font-weight: 600; color: var(--vr-muted);
+          text-transform: uppercase; letter-spacing: .06em;
+          margin-bottom: 10px;
+        }
+        .vr-condition-opts {
+          display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+        }
+        .vr-condition-opt {
+          border: 1px solid var(--vr-border); border-radius: 8px;
+          padding: 10px 12px; background: var(--vr-bg);
+          color: var(--vr-muted); font-size: 13px; font-weight: 500;
+          cursor: pointer; text-align: left; font-family: inherit;
+          transition: border-color .15s, color .15s;
+        }
+        .vr-condition-opt:hover { border-color: #444; color: var(--vr-text); }
+        .vr-condition-opt.active {
+          border-color: var(--vr-orange); color: var(--vr-text);
+          background: #1a0d00;
+        }
+        .vr-condition-opt.full { grid-column: 1 / -1; }
+        .vr-notes {
+          margin-top: 10px;
+        }
+        .vr-notes textarea {
+          width: 100%; border: 1px solid var(--vr-border); border-radius: 8px;
+          background: var(--vr-bg); color: var(--vr-text);
+          padding: 10px 12px; font-family: inherit; font-size: 13px;
+          resize: vertical; min-height: 72px; outline: none;
+          box-sizing: border-box;
+        }
+        .vr-notes textarea:focus { border-color: #444; }
+        .vr-notes-label {
+          font-size: 11px; color: var(--vr-muted); margin-bottom: 6px; display: block;
+        }
+        .vr-notes-label.required { color: var(--vr-orange); }
 
         /* Seção */
         .vr-section { padding: 20px 20px 0; }
@@ -275,6 +371,7 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
         .vr-item-dot.severe { background: var(--vr-red); }
         .vr-item-dot.none   { background: var(--vr-gray); border: 2px dashed #555; width: 8px; height: 8px; }
         .vr-item-name { flex: 1; font-size: 13px; font-weight: 500; }
+        .vr-item-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
         .vr-item-badge {
           font-size: 10px; font-weight: 600; padding: 3px 8px;
           border-radius: 20px; white-space: nowrap;
@@ -289,6 +386,10 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
           color: var(--vr-text);
         }
         .vr-item-price.zero { color: var(--vr-muted); }
+        .vr-item-dent {
+          font-size: 10px; color: var(--vr-muted);
+        }
+        .vr-item-dent span { color: var(--vr-orange); font-weight: 600; }
 
         /* Revision note banner */
         .vr-revision-note {
@@ -304,7 +405,7 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
 
         /* Flash */
         .vr-flash {
-          position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%);
+          position: fixed; bottom: 120px; left: 50%; transform: translateX(-50%);
           background: #E24B4A; color: #fff;
           padding: 10px 20px; border-radius: 20px;
           font-size: 13px; z-index: 100;
@@ -345,7 +446,7 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
           <button className="vr-back" onClick={() => router.back()}>←</button>
           <div className="vr-headinfo">
             <h1>{vehicleLabel}</h1>
-            <small>Revisão do orçamento</small>
+            <small>Revisão da avaliação</small>
           </div>
         </header>
 
@@ -388,11 +489,53 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
           </div>
         </div>
 
-        {/* Total */}
-        <div className="vr-total">
-          <span className="vr-total-label">Total do orçamento</span>
-          <span className="vr-total-value">{fmtPrice(total)}</span>
-        </div>
+        {/* Total ¥ — somente fluxo legado */}
+        {!pricingDelegated && (
+          <div className="vr-total">
+            <span className="vr-total-label">Total do orçamento</span>
+            <span className="vr-total-value">{fmtPrice(total)}</span>
+          </div>
+        )}
+
+        {/* Estado geral do veículo — novo fluxo */}
+        {pricingDelegated && (
+          <div className="vr-condition">
+            <p className="vr-condition-title">Estado geral do veículo</p>
+            <div className="vr-condition-opts">
+              {CONDITION_OPTIONS.map(opt => (
+                <button
+                  key={opt.value}
+                  className={`vr-condition-opt${opt.value === 'nao_avaliado' ? ' full' : ''}${vehicleCondition === opt.value ? ' active' : ''}`}
+                  onClick={() => setVehicleCondition(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {vehicleCondition === 'nao_avaliado' && (
+              <div className="vr-notes">
+                <span className={`vr-notes-label${vehicleNotes.trim() === '' ? ' required' : ''}`}>
+                  Observações (obrigatório)
+                </span>
+                <textarea
+                  placeholder="Descreva o motivo pelo qual não foi possível avaliar…"
+                  value={vehicleNotes}
+                  onChange={e => setVehicleNotes(e.target.value)}
+                />
+              </div>
+            )}
+            {vehicleCondition !== '' && vehicleCondition !== 'nao_avaliado' && (
+              <div className="vr-notes">
+                <span className="vr-notes-label">Observações (opcional)</span>
+                <textarea
+                  placeholder="Observações adicionais…"
+                  value={vehicleNotes}
+                  onChange={e => setVehicleNotes(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Painéis avaliados */}
         {evaluated.length > 0 && (
@@ -410,14 +553,26 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
                   <div key={panel.id} className="vr-item">
                     <div className={`vr-item-dot ${panel.state}`} />
                     <span className="vr-item-name">{panel.name}</span>
-                    <span className={`vr-item-badge ${panel.state}`}>
-                      {panel.state === 'ok'     && 'Sem dano'}
-                      {panel.state === 'light'  && 'Dano leve'}
-                      {panel.state === 'severe' && 'Médio/grave'}
-                    </span>
-                    <span className={`vr-item-price${panel.price === 0 ? ' zero' : ''}`}>
-                      {fmtPrice(panel.price)}
-                    </span>
+                    <div className="vr-item-right">
+                      <span className={`vr-item-badge ${panel.state}`}>
+                        {panel.state === 'ok'     && 'Sem dano'}
+                        {panel.state === 'light'  && 'Dano leve'}
+                        {panel.state === 'severe' && 'Médio/grave'}
+                      </span>
+                      {/* Novo fluxo: mostrar contagem de amassados */}
+                      {pricingDelegated && panel.state !== 'ok' && (panel.dentCount > 0 || panel.pressLine) && (
+                        <span className="vr-item-dent">
+                          {panel.dentCount > 0 && <span>{panel.dentCount}×</span>}
+                          {panel.pressLine && ' ✦ linha de pressão'}
+                        </span>
+                      )}
+                      {/* Fluxo legado: mostrar preço */}
+                      {!pricingDelegated && (
+                        <span className={`vr-item-price${panel.price === 0 ? ' zero' : ''}`}>
+                          {fmtPrice(panel.price)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ))}
             </div>
@@ -435,7 +590,9 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
                 <div key={id} className="vr-item">
                   <div className="vr-item-dot none" />
                   <span className="vr-item-name">{PANEL_NAMES[id] ?? id}</span>
-                  <span className="vr-item-badge none">Pendente</span>
+                  <div className="vr-item-right">
+                    <span className="vr-item-badge none">Pendente</span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -451,7 +608,7 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
       <div className="vr-bottom">
         {isAlreadyReviewed ? (
           <button className="vr-btn-finalizar done" disabled>
-            ✓ Enviado para revisão
+            ✓ {pricingDelegated ? 'Avaliação enviada' : 'Enviado para revisão'}
           </button>
         ) : (
           <button
@@ -461,9 +618,9 @@ export default function VehicleMapRevisao({ documentId, vehicleLabel, approvalSt
           >
             {isPending
               ? 'Enviando…'
-              : isRevisionRequested
-                ? 'Reenviar orçamento →'
-                : 'Finalizar orçamento →'}
+              : pricingDelegated
+                ? (isRevisionRequested ? 'Reenviar avaliação →' : 'Enviar avaliação →')
+                : (isRevisionRequested ? 'Reenviar orçamento →' : 'Finalizar orçamento →')}
           </button>
         )}
         <button className="vr-btn-voltar" onClick={() => router.back()}>

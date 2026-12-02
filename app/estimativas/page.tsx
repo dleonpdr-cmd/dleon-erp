@@ -57,7 +57,7 @@ export default async function EstimativasPage({
   //
   // Falha de consulta é tratada separadamente de fila vazia.
 
-  const SEL = 'id, doc_number, doc_status, approval_status, total_amount, created_at, submitted_at, operation_id, case_id, customers(name), vehicles(make, model)'
+  const SEL = 'id, doc_number, doc_status, approval_status, pricing_delegated, total_amount, created_at, submitted_at, operation_id, case_id, customers(name), vehicles(make, model)'
 
   let docs: any[] = []
 
@@ -73,7 +73,7 @@ export default async function EstimativasPage({
         .eq('doc_type', 'estimate')
         .in('operation_id', access.opIds)
       if (aguardando) {
-        q1 = q1.eq('approval_status', 'submitted')
+        q1 = q1.in('approval_status', ['submitted', 'pricing_pending'])
           .order('submitted_at', { ascending: true, nullsFirst: false })
           .order('id',           { ascending: true })
       } else {
@@ -88,7 +88,7 @@ export default async function EstimativasPage({
         .is('operation_id', null)
         .filter('cases.operation_id', 'in', `(${access.opIds.join(',')})`)
       if (aguardando) {
-        q2 = q2.eq('approval_status', 'submitted')
+        q2 = q2.in('approval_status', ['submitted', 'pricing_pending'])
           .order('submitted_at', { ascending: true, nullsFirst: false })
           .order('id',           { ascending: true })
       } else {
@@ -112,7 +112,7 @@ export default async function EstimativasPage({
       .select(`${SEL}, cases(case_number, operation_id)`)
       .eq('doc_type', 'estimate')
     if (aguardando) {
-      q = q.eq('approval_status', 'submitted')
+      q = q.in('approval_status', ['submitted', 'pricing_pending'])
         .order('submitted_at', { ascending: true, nullsFirst: false })
     } else {
       q = q.order('created_at', { ascending: false })
@@ -130,14 +130,20 @@ export default async function EstimativasPage({
     draft: 'Rascunho', issued: '発行済み', cancelled: 'Cancelado',
   }
   const approvalColor: Record<string, string> = {
-    submitted: '#FF6B00', approved: '#1D9E75', rejected: '#ef4444',
+    submitted:          '#FF6B00',
+    pricing_pending:    '#a259ff',
+    approved:           '#1D9E75',
+    rejected:           '#ef4444',
     revision_requested: '#F59E0B',
+    returned:           '#E24B4A',
   }
   const approvalLabel: Record<string, string> = {
-    submitted: '⏳ Aguardando revisão',
-    approved: '✓ Aprovado',
-    rejected: '✗ Rejeitado',
+    submitted:          '⏳ Aguardando revisão',
+    pricing_pending:    '¥ Em precificação',
+    approved:           '✓ Aprovado',
+    rejected:           '✗ Rejeitado',
     revision_requested: '↩ Revisão solicitada',
+    returned:           '↩ Devolvido',
   }
 
   const btnBase: React.CSSProperties = {
@@ -206,8 +212,14 @@ export default async function EstimativasPage({
               <div style={{ fontSize: '12px', color: '#888' }}>
                 {aguardando ? veiculoLabel : (d.cases?.case_number ?? '—')}
               </div>
-              <div style={{ fontSize: '13px', color: '#FF6B00', fontWeight: '500' }}>
-                ¥{Number(d.total_amount).toLocaleString('ja-JP')}
+              <div style={{ fontSize: '13px', fontWeight: '500' }}>
+                {d.pricing_delegated && ['submitted', 'pricing_pending'].includes(d.approval_status) ? (
+                  <span style={{ color: '#a259ff' }}>— A definir</span>
+                ) : d.pricing_delegated && d.approval_status === 'approved' && Number(d.total_amount) === 0 ? (
+                  <span style={{ color: '#888' }}>¥0 (isento)</span>
+                ) : (
+                  <span style={{ color: '#FF6B00' }}>¥{Number(d.total_amount).toLocaleString('ja-JP')}</span>
+                )}
               </div>
               <div>
                 {aguardando ? (

@@ -92,6 +92,73 @@ export async function assignEstimateResponsible(
   return {}
 }
 
+// ─── Iniciar precificação (admin) ─────────────────────────────────────────────
+
+/**
+ * submitted (pricing_delegated=true) → pricing_pending
+ * Somente administrador ativo pode chamar (validação no banco).
+ */
+export async function startPricing(
+  documentId: string,
+): Promise<{ error?: string }> {
+  const supabase = await createSupabaseServerClient()
+  const { error } = await supabase.rpc('start_pricing', {
+    p_document_id: documentId,
+  })
+  if (error) return { error: error.message }
+
+  revalidatePath(`/estimativas/${documentId}`)
+  revalidatePath('/estimativas')
+  return {}
+}
+
+// ─── Definir preço de item (admin) ────────────────────────────────────────────
+
+/**
+ * Define unit_price de um item durante a fase pricing_pending.
+ * subtotal = price × 1 (NÃO multiplicado por dent_count).
+ * Registra price_modified_by / price_modified_at no banco.
+ */
+export async function setItemPrice(
+  documentId: string,
+  partId: string,
+  price: number,
+): Promise<{ error?: string }> {
+  const supabase = await createSupabaseServerClient()
+  const { error } = await supabase.rpc('set_item_price', {
+    p_document_id: documentId,
+    p_part_id:     partId,
+    p_price:       price,
+  })
+  if (error) return { error: error.message }
+
+  revalidatePath(`/estimativas/${documentId}`)
+  return {}
+}
+
+// ─── Confirmar orçamento (admin) ───────────────────────────────────────────────
+
+/**
+ * pricing_pending → approved.
+ * Falha se qualquer item com damage_level ainda tiver unit_price NULL.
+ * Calcula total_amount e grava pricing_confirmed no histórico.
+ */
+export async function confirmEstimatePricing(
+  documentId: string,
+  expectedVersion: number,
+): Promise<{ error?: string }> {
+  const supabase = await createSupabaseServerClient()
+  const { error } = await supabase.rpc('confirm_estimate_pricing', {
+    p_document_id:      documentId,
+    p_expected_version: expectedVersion,
+  })
+  if (error) return { error: error.message }
+
+  revalidatePath(`/estimativas/${documentId}`)
+  revalidatePath('/estimativas')
+  return {}
+}
+
 // ─── Histórico de revisão ─────────────────────────────────────────────────────
 
 export async function getReviewHistory(

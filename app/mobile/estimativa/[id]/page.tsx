@@ -24,6 +24,7 @@ export default async function EstimativaMobilePage({
       doc_number,
       approval_status,
       submission_version,
+      pricing_delegated,
       operation_id,
       case_id,
       cases (
@@ -40,7 +41,7 @@ export default async function EstimativaMobilePage({
   // Busca itens do VehicleMap (source_type = 'mobile_estimate')
   const { data: items } = await supabase
     .from('document_items')
-    .select('part_id, damage_level, unit_price')
+    .select('part_id, damage_level, unit_price, dent_count, press_line')
     .eq('document_id', id)
     .eq('source_type', 'mobile_estimate')
 
@@ -60,11 +61,14 @@ export default async function EstimativaMobilePage({
         part_id: string
         damage_level: string | null
         unit_price: number
+        dent_count?: number | null
+        press_line?: boolean | null
       }>}
       vehicleLabel={vehicleLabel}
       operationLabel={operationLabel}
       approvalStatus={doc.approval_status ?? 'draft'}
       submissionVersion={(doc as any).submission_version ?? 0}
+      pricingDelegated={(doc as any).pricing_delegated ?? false}
     />
   )
 }

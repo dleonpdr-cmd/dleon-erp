@@ -24,6 +24,9 @@ export default async function RevisaoPage({
       approval_status,
       submission_version,
       revision_note,
+      pricing_delegated,
+      vehicle_condition,
+      vehicle_notes,
       operation_id,
       case_id,
       cases (
@@ -39,7 +42,7 @@ export default async function RevisaoPage({
 
   const { data: items } = await supabase
     .from('document_items')
-    .select('part_id, part_label, damage_level, unit_price')
+    .select('part_id, part_label, damage_level, unit_price, dent_count, press_line')
     .eq('document_id', id)
     .eq('source_type', 'mobile_estimate')
 
@@ -56,11 +59,16 @@ export default async function RevisaoPage({
       approvalStatus={doc.approval_status ?? 'pending'}
       submissionVersion={(doc as any).submission_version ?? 0}
       revisionNote={(doc as any).revision_note ?? null}
+      pricingDelegated={(doc as any).pricing_delegated ?? false}
+      initialVehicleCondition={(doc as any).vehicle_condition ?? null}
+      initialVehicleNotes={(doc as any).vehicle_notes ?? null}
       items={(items ?? []) as Array<{
         part_id: string
         part_label: string | null
         damage_level: string | null
         unit_price: number
+        dent_count?: number | null
+        press_line?: boolean | null
       }>}
     />
   )

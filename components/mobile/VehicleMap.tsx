@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition, useCallback } from 'react'
+import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { saveVehicleMapPanel } from '@/app/api/estimativas/actions'
 
@@ -10,8 +10,12 @@ type PanelState = 'none' | 'ok' | 'light' | 'severe'
 
 interface PanelData {
   state: PanelState
-  price: number // yen inteiro
   damageLevel: 'Leve' | 'Médio' | 'Grave' | null
+  // Legado (pricing_delegated=false)
+  price: number
+  // Novo fluxo (pricing_delegated=true)
+  dentCount: number
+  pressLine: boolean
 }
 
 interface PanelDef {
@@ -29,6 +33,8 @@ interface VehicleMapItem {
   part_id: string
   damage_level: string | null
   unit_price: number
+  dent_count?: number | null
+  press_line?: boolean | null
 }
 
 interface VehicleMapProps {
@@ -38,6 +44,7 @@ interface VehicleMapProps {
   operationLabel: string  // "OP-2026-08 · Kansai"
   approvalStatus: string
   submissionVersion: number
+  pricingDelegated?: boolean  // true = novo fluxo sem preço no mobile
 }
 
 // ─── Dados dos painéis (SVG viewBox 0 0 1024 1536) ───────────────────────────
@@ -141,7 +148,8 @@ export default function VehicleMap({
   vehicleLabel,
   operationLabel,
   approvalStatus,
-  submissionVersion: _submissionVersion,  // recebido da página; usado pelo VehicleMapRevisao
+  submissionVersion: _submissionVersion,
+  pricingDelegated = false,
 }: VehicleMapProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -156,6 +164,8 @@ export default function VehicleMap({
         state,
         price: item?.unit_price ?? 0,
         damageLevel: damageLevelFromState(state),
+        dentCount: item?.dent_count ?? 0,
+        pressLine: item?.press_line ?? false,
       }
     }
     return map
@@ -164,7 +174,11 @@ export default function VehicleMap({
   // Sheet (bottom drawer)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [chosenState, setChosenState] = useState<PanelState>('none')
+  // Legado
   const [inputPrice, setInputPrice] = useState('')
+  // Novo fluxo
+  const [inputDentCount, setInputDentCount] = useState('')
+  const [inputPressLine, setInputPressLine] = useState(false)
 
   // Zoom
   const [zoom, setZoom] = useState(1)
@@ -182,6 +196,8 @@ export default function VehicleMap({
     setActiveId(id)
     setChosenState(p.state)
     setInputPrice(p.price > 0 ? String(Math.round(p.price / 1000)) : '')
+    setInputDentCount(p.dentCount > 0 ? String(p.dentCount) : '')
+    setInputPressLine(p.pressLine)
   }
 
   const closeSheet = () => setActiveId(null)
@@ -189,13 +205,15 @@ export default function VehicleMap({
   const handleSave = () => {
     if (!activeId) return
     const panel = PANELS.find(p => p.id === activeId)!
-    const price = chosenState === 'ok' ? 0 : (parseInt(inputPrice || '0', 10) * 1000)
+    const price = pricingDelegated ? 0 : (chosenState === 'ok' ? 0 : (parseInt(inputPrice || '0', 10) * 1000))
+    const dentCount = pricingDelegated ? (parseInt(inputDentCount || '0', 10)) : 0
+    const pressLine = pricingDelegated ? inputPressLine : false
     const damageLevel = damageLevelFromState(chosenState)
 
     // Update local state immediately
     setPanels(prev => ({
       ...prev,
-      [activeId]: { state: chosenState, price, damageLevel },
+      [activeId]: { state: chosenState, price, damageLevel, dentCount, pressLine },
     }))
     closeSheet()
     showToast('Avaliação atualizada')
@@ -207,8 +225,10 @@ export default function VehicleMap({
         partId: activeId,
         partLabel: panel.name,
         state: chosenState,
-        price,
+        price: pricingDelegated ? undefined : price,
         damageLevel,
+        dentCount: pricingDelegated ? dentCount : undefined,
+        pressLine: pricingDelegated ? pressLine : undefined,
       })
       if (result.error) showToast('Erro: ' + result.error)
       else router.refresh()
@@ -228,8 +248,6 @@ export default function VehicleMap({
   const evaluated = PANELS.filter(p => panels[p.id]?.state !== 'none').length
   const remaining = PANELS.length - evaluated
   const total = PANELS.reduce((sum, p) => sum + (panels[p.id]?.price ?? 0), 0)
-
-  const isMobile = typeof window !== 'undefined' && window.innerWidth <= 560
 
   return (
     <>
@@ -409,16 +427,18 @@ export default function VehicleMap({
           left: 50%; bottom: 0; transform: translateX(-50%);
           width: min(760px, 100%); height: 105px;
           padding: 14px 18px calc(14px + var(--vm-safe));
-          display: grid; grid-template-columns: 1fr 1fr 1.25fr 1.2fr;
+          display: grid; grid-template-columns: 1fr 1fr 1.25fr;
           background: #091015f2; border: 1px solid #22303a;
           border-radius: 28px 28px 0 0;
           backdrop-filter: blur(16px);
           box-shadow: 0 -12px 45px #000;
         }
+        .vm-bottom.with-total { grid-template-columns: 1fr 1fr 1.25fr 1.2fr; }
         .vm-metric {
           display: flex; align-items: center; gap: 12px;
           padding: 0 12px; border-right: 1px solid #202a32;
         }
+        .vm-metric:last-of-type { border-right: none; }
         .vm-metric-icon {
           width: 42px; height: 42px; flex: 0 0 42px; border-radius: 50%;
           display: grid; place-items: center;
@@ -491,6 +511,36 @@ export default function VehicleMap({
           width: 100%; border: 0; outline: 0; background: transparent;
           color: #fff; padding: 13px 8px; font-family: inherit; font-size: 15px;
         }
+        .vm-dent-row {
+          margin-top: 12px; display: flex; align-items: center; gap: 12px;
+        }
+        .vm-dent-input {
+          flex: 1; display: flex; align-items: center;
+          border: 1px solid #28343d; border-radius: 12px;
+          background: #071015; padding: 0 14px; color: #8b949c;
+        }
+        .vm-dent-input input {
+          width: 100%; border: 0; outline: 0; background: transparent;
+          color: #fff; padding: 13px 8px; font-family: inherit; font-size: 15px;
+        }
+        .vm-toggle {
+          display: flex; align-items: center; gap: 8px;
+          border: 1px solid #28343d; border-radius: 12px;
+          background: #071015; padding: 10px 14px; cursor: pointer;
+          color: #8b949c; font-size: 12px; font-family: inherit;
+          white-space: nowrap;
+        }
+        .vm-toggle.active {
+          border-color: var(--vm-orange); color: var(--vm-orange);
+          background: #1a0d00;
+        }
+        .vm-toggle-dot {
+          width: 14px; height: 14px; border-radius: 50%;
+          border: 2px solid currentColor; flex-shrink: 0;
+        }
+        .vm-toggle.active .vm-toggle-dot {
+          background: var(--vm-orange);
+        }
         .vm-save {
           width: 100%; margin-top: 12px; padding: 13px; border: 0; border-radius: 12px;
           background: linear-gradient(135deg, #ff7b00, #ff4e00);
@@ -528,8 +578,9 @@ export default function VehicleMap({
           .vm-bottom {
             height: 88px; padding: 10px 8px calc(10px + var(--vm-safe));
             border-radius: 22px 22px 0 0;
-            grid-template-columns: 1fr 1fr 1.15fr 1.18fr;
+            grid-template-columns: 1fr 1fr 1.15fr;
           }
+          .vm-bottom.with-total { grid-template-columns: 1fr 1fr 1.15fr 1.18fr; }
           .vm-metric { gap: 6px; padding: 0 7px; }
           .vm-metric-icon { width: 30px; height: 30px; flex-basis: 30px; font-size: 15px; }
           .vm-metric b { font-size: 14px; }
@@ -558,7 +609,7 @@ export default function VehicleMap({
         {/* Etapas */}
         {(() => {
           const stepMap: Record<string, number> = {
-            pending: 0, draft: 0, submitted: 1, approved: 2, issued: 3, sent: 4,
+            pending: 0, draft: 0, submitted: 1, pricing_pending: 1, approved: 2, issued: 3, sent: 4,
           }
           const stepIdx = stepMap[approvalStatus] ?? 0
           return (
@@ -628,10 +679,9 @@ export default function VehicleMap({
             {PANELS.map(panel => {
               const pData = panels[panel.id]
               const pState = pData?.state ?? 'none'
-              const hasPrice = pData?.price > 0
+              const hasPrice = !pricingDelegated && (pData?.price ?? 0) > 0
+              const hasDents = pricingDelegated && (pData?.dentCount ?? 0) > 0
 
-              // Posições: desktop vs mobile usam CSS classes
-              // Usamos variáveis CSS para desktop, @media para mobile
               return (
                 <button
                   key={panel.id}
@@ -648,6 +698,11 @@ export default function VehicleMap({
                   {hasPrice && pState !== 'ok' && (
                     <span className="vm-tag">
                       ¥{Math.round((pData?.price ?? 0) / 1000)}k
+                    </span>
+                  )}
+                  {hasDents && pState !== 'ok' && (
+                    <span className="vm-tag">
+                      {pData.dentCount}×{pData.pressLine ? ' ✦' : ''}
                     </span>
                   )}
                 </button>
@@ -675,7 +730,7 @@ export default function VehicleMap({
       </div>
 
       {/* Barra inferior */}
-      <footer className="vm-bottom">
+      <footer className={`vm-bottom${!pricingDelegated ? ' with-total' : ''}`}>
         <div className="vm-metric">
           <div className="vm-metric-icon">✓</div>
           <div>
@@ -690,13 +745,16 @@ export default function VehicleMap({
             <small>restantes</small>
           </div>
         </div>
-        <div className="vm-metric total">
-          <div className="vm-metric-icon yen">¥</div>
-          <div>
-            <b>{fmtPrice(total)}</b>
-            <small>parcial</small>
+        {/* Total ¥ apenas no fluxo legado */}
+        {!pricingDelegated && (
+          <div className="vm-metric total">
+            <div className="vm-metric-icon yen">¥</div>
+            <div>
+              <b>{fmtPrice(total)}</b>
+              <small>parcial</small>
+            </div>
           </div>
-        </div>
+        )}
         <button className="vm-review" onClick={handleReview}>
           Revisar →
         </button>
@@ -724,7 +782,11 @@ export default function VehicleMap({
               data-s={s}
               onClick={() => {
                 setChosenState(s)
-                if (s === 'none' || s === 'ok') setInputPrice('')
+                if (s === 'none' || s === 'ok') {
+                  setInputPrice('')
+                  setInputDentCount('')
+                  setInputPressLine(false)
+                }
               }}
             >
               <i />
@@ -736,7 +798,8 @@ export default function VehicleMap({
           ))}
         </div>
 
-        {(chosenState === 'light' || chosenState === 'severe') && (
+        {/* Fluxo legado: input de preço */}
+        {!pricingDelegated && (chosenState === 'light' || chosenState === 'severe') && (
           <label className="vm-price-row">
             ¥
             <input
@@ -747,6 +810,27 @@ export default function VehicleMap({
             />
             k
           </label>
+        )}
+
+        {/* Novo fluxo: contagem de amassados + linha de pressão */}
+        {pricingDelegated && (chosenState === 'light' || chosenState === 'severe') && (
+          <div className="vm-dent-row">
+            <label className="vm-dent-input">
+              <input
+                inputMode="numeric"
+                placeholder="Qtd. amassados"
+                value={inputDentCount}
+                onChange={e => setInputDentCount(e.target.value.replace(/\D/g, ''))}
+              />
+            </label>
+            <button
+              className={`vm-toggle${inputPressLine ? ' active' : ''}`}
+              onClick={() => setInputPressLine(v => !v)}
+            >
+              <span className="vm-toggle-dot" />
+              Linha de pressão
+            </button>
+          </div>
         )}
 
         <button className="vm-save" onClick={handleSave} disabled={isPending}>

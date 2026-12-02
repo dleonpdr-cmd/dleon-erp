@@ -213,7 +213,16 @@ export async function emitirEstimativaAction(docId: string) {
     .single()
   if (!doc) return { error: 'Documento não encontrado' }
   if (doc.doc_status !== 'draft') return { error: 'Apenas rascunhos podem ser emitidos' }
-  if (!doc.total_amount || doc.total_amount === 0) return { error: 'Total não pode ser zero' }
+  // Novo fluxo (pricing_delegated): exige confirmação pelo admin antes de emitir
+  if ((doc as any).pricing_delegated && (doc as any).approval_status !== 'approved') {
+    return { error: 'Confirme o orçamento antes de emitir (precificação pendente)' }
+  }
+  // ¥0 é permitido apenas para orçamentos pricing_delegated confirmados (isento confirmado pelo admin).
+  // Orçamentos legados sem total continuam bloqueados.
+  const isIsentoConfirmado = (doc as any).pricing_delegated && (doc as any).approval_status === 'approved'
+  if (!isIsentoConfirmado && (!doc.total_amount || doc.total_amount === 0)) {
+    return { error: 'Total não pode ser zero' }
+  }
 
   const { error } = await supabase
     .from('documents')
@@ -259,6 +268,10 @@ export async function enviarEmailAction(
   const { data: doc } = await supabase.from('documents').select('*').eq('id', docId).single()
   if (!doc) return { error: 'Documento não encontrado' }
   if (doc.doc_status === 'cancelled') return { error: '見積書 está cancelada' }
+  // Novo fluxo (pricing_delegated): bloqueia envio ao cliente antes da confirmação
+  if ((doc as any).pricing_delegated && (doc as any).approval_status !== 'approved') {
+    return { error: 'Confirme o orçamento antes de enviar ao cliente (precificação pendente)' }
+  }
 
   const [itemsRes, customerRes, vehicleRes] = await Promise.all([
     supabase.from('document_items').select('*').eq('document_id', docId).order('sort_order'),
@@ -352,27 +365,106 @@ export async function enviarEmailAction(
 
 // ─── VehicleMap — salvar avaliação de painel ─────────────────────────────────
 
+// ─── createMobileIndividualEstimate ──────────────────────────────────────────
+// Ponto de entrada para o novo fluxo (pricing_delegated = true).
+// O técnico usa este action para criar um rascunho de avaliação individual;
+// o preço fica NULL até o administrador precificar no ERP.
+//
+// ★ MARCAÇÃO DO NOVO FLUXO: aqui é onde pricing_delegated = true é gravado.
+//   Documentos criados por criarEstimativaAction (desktop) ficam com
+//   pricing_delegated = false (DEFAULT) → fluxo legado inalterado.
+
+export async function createMobileIndividualEstimate(
+  operationId: string,
+  caseId?: string,
+): Promise<{ documentId?: string; error?: string }> {
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+
+  // Verificar permissão: técnico ativo + can_create_individual_estimate
+  const { data: techPerm } = await supabase
+    .from('technicians')
+    .select(`
+      id,
+      operation_members!inner(operation_id, left_at),
+      technician_permissions!inner(permission)
+    `)
+    .eq('user_id', user.id)
+    .eq('operation_members.operation_id', operationId)
+    .is('operation_members.left_at', null)
+    .eq('technician_permissions.permission', 'can_create_individual_estimate')
+    .maybeSingle()
+
+  if (!techPerm) {
+    return { error: 'Sem permissão para criar avaliação nesta operação' }
+  }
+
+  // Gerar número do documento
+  const { count } = await supabase
+    .from('documents')
+    .select('*', { count: 'exact', head: true })
+    .eq('doc_type', 'estimate')
+  const today = new Date()
+  const ymd = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`
+  const seq = String((count ?? 0) + 1).padStart(3, '0')
+  const docNumber = `DLN-${ymd}-${seq}`
+
+  const { data: doc, error: docError } = await supabase
+    .from('documents')
+    .insert({
+      doc_type:          'estimate',
+      doc_number:        docNumber,
+      doc_status:        'draft',
+      send_status:       'pending',
+      approval_status:   'draft',
+      estimate_type:     'individual',
+      operation_id:      operationId,
+      case_id:           caseId ?? null,
+      pricing_delegated: true,            // ★ novo fluxo: admin precifica
+      subject:           '車両状態確認 — 見積依頼',
+      tax_rate:          0.10,
+      subtotal:          0,
+      tax_amount:        0,
+      total_amount:      0,
+      created_by:        user.id,
+    })
+    .select('id')
+    .single()
+
+  if (docError || !doc) return { error: docError?.message ?? 'Erro ao criar avaliação' }
+
+  revalidatePath('/mobile')
+  return { documentId: doc.id }
+}
+
 export async function saveVehicleMapPanel(params: {
   documentId: string
   partId: string
   partLabel: string
   state: 'none' | 'ok' | 'light' | 'severe'
-  price: number
   damageLevel: 'Leve' | 'Médio' | 'Grave' | null
+  dentCount?: number
+  pressLine?: boolean
+  // price mantido para compatibilidade com docs pricing_delegated = false (legado)
+  price?: number
 }): Promise<{ error?: string }> {
   // Delega à função save_panel_for_review (SECURITY DEFINER):
   //   • FOR UPDATE no documento (serializa com submit_estimate)
-  //   • Bloqueia edição em 'submitted' e 'approved'
+  //   • Bloqueia edição em 'submitted', 'pricing_pending' e 'approved'
   //   • Após devolução ('revision_requested'): exige o responsável efetivo
   //   • Valida membro ativo + permissão can_create_individual_estimate
+  //   • Para pricing_delegated = true: price é ignorado → NULL no banco
   const supabase = await createSupabaseServerClient()
   const { error } = await supabase.rpc('save_panel_for_review', {
     p_document_id:  params.documentId,
     p_part_id:      params.partId,
     p_part_label:   params.partLabel,
     p_state:        params.state,
-    p_price:        params.price,
+    p_price:        params.price ?? null,
     p_damage_level: params.damageLevel ?? null,
+    p_dent_count:   params.dentCount  ?? 0,
+    p_press_line:   params.pressLine  ?? false,
   })
   if (error) return { error: error.message }
 
@@ -407,13 +499,18 @@ export async function saveVehicleMapPanel(params: {
 export async function finalizarEstimativaMobile(
   documentId: string,
   submissionVersion: number = 0,
+  vehicleCondition?: string,
+  vehicleNotes?: string,
 ): Promise<{ error?: string }> {
   // Delega à RPC submit_estimate (SECURITY DEFINER).
-  // submissionVersion: carregado da página com o doc; 0 para rascunhos novos.
+  // vehicleCondition e vehicleNotes: obrigatórios para docs pricing_delegated = true.
+  // Para docs legado (pricing_delegated = false): parâmetros ignorados pelo banco.
   const supabase = await createSupabaseServerClient()
   const { error } = await supabase.rpc('submit_estimate', {
-    p_document_id:      documentId,
-    p_expected_version: submissionVersion,
+    p_document_id:        documentId,
+    p_expected_version:   submissionVersion,
+    p_vehicle_condition:  vehicleCondition ?? null,
+    p_vehicle_notes:      vehicleNotes     ?? null,
   })
   if (error) return { error: error.message }
 

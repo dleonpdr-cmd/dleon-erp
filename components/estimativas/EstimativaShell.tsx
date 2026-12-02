@@ -1,7 +1,8 @@
 'use client'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useTransition } from 'react'
 import Link from 'next/link'
 import { salvarRascunhoAction, emitirEstimativaAction, enviarEmailAction, getDeliveryHistoryAction } from '@/app/api/estimativas/actions'
+import { setItemPrice } from '@/lib/estimativa-review'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -13,11 +14,13 @@ export type DocItem = {
   part_label?: string
   description?: string
   dent_count: number
-  unit_price: number
+  unit_price: number | null  // null = A definir (pricing_delegated flow)
   subtotal: number
   source_type?: string
   original_price?: number
   notes?: string
+  press_line?: boolean | null
+  damage_level?: string | null
 }
 
 type Props = {
@@ -307,6 +310,25 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
   const [meta,       setMeta]       = useState<Record<string, string>>(initMeta)
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved')
   const [docStatus,  setDocStatus]  = useState<string>(doc.doc_status)
+
+  // Novo fluxo
+  const pricingDelegated = !!(doc as any).pricing_delegated
+  const approvalStatus   = (doc as any).approval_status ?? 'draft'
+  const isPricingPending = pricingDelegated && approvalStatus === 'pricing_pending'
+  const [priceInputs,    setPriceInputs]  = useState<Record<string, string>>(() => {
+    // Pre-populate from items that already have a price
+    const map: Record<string, string> = {}
+    for (const it of initItems) {
+      if (it.part_id && it.unit_price != null) {
+        map[it.part_id] = String(it.unit_price)
+      }
+    }
+    return map
+  })
+  const [priceStatus, setPriceStatus] = useState<Record<string, 'idle' | 'saving' | 'saved' | 'error'>>({})
+  const [, startPricingTransition] = useTransition()
+
+  const mobileEstimateItems = items.filter(it => it.source_type === 'mobile_estimate' && it.damage_level !== null)
   const [emitting,   setEmitting]   = useState(false)
   const [msg,        setMsg]        = useState('')
   // ─── Email modal state ────────────────────────────────────────────────────────
@@ -364,6 +386,26 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
       part_label: '', description: '', dent_count: 0,
       unit_price: 0, subtotal: 0, source_type: 'manual',
     }])
+  }
+
+  // ─── Pricing (novo fluxo) ──────────────────────────────────────────────────
+  function handlePriceBlur(partId: string) {
+    const rawVal = priceInputs[partId]
+    const price = rawVal === '' ? 0 : (parseInt(rawVal, 10) || 0)
+    setPriceStatus(prev => ({ ...prev, [partId]: 'saving' }))
+    startPricingTransition(async () => {
+      const { error } = await setItemPrice(doc.id, partId, price)
+      if (error) {
+        setPriceStatus(prev => ({ ...prev, [partId]: 'error' }))
+      } else {
+        setPriceStatus(prev => ({ ...prev, [partId]: 'saved' }))
+        // Update local items so the preview stays in sync
+        setItems(prev => prev.map(it =>
+          it.part_id === partId ? { ...it, unit_price: price, subtotal: price } : it
+        ))
+        setTimeout(() => setPriceStatus(prev => ({ ...prev, [partId]: 'idle' })), 1800)
+      }
+    })
   }
 
   async function handleEmit() {
@@ -528,8 +570,8 @@ D'LEON`
             {isDraft && (
               <button
                 onClick={handleEmit}
-                disabled={emitting || total === 0}
-                style={{ background: '#FF6B00', color: '#fff', border: 'none', borderRadius: '6px', padding: '7px 18px', fontSize: '12px', fontWeight: '600', cursor: emitting || total === 0 ? 'not-allowed' : 'pointer', opacity: emitting || total === 0 ? 0.5 : 1 }}
+                disabled={emitting || (total === 0 && !(pricingDelegated && approvalStatus === 'approved'))}
+                style={{ background: '#FF6B00', color: '#fff', border: 'none', borderRadius: '6px', padding: '7px 18px', fontSize: '12px', fontWeight: '600', cursor: (emitting || (total === 0 && !(pricingDelegated && approvalStatus === 'approved'))) ? 'not-allowed' : 'pointer', opacity: (emitting || (total === 0 && !(pricingDelegated && approvalStatus === 'approved'))) ? 0.5 : 1 }}
               >
                 {emitting ? '発行中...' : '発行する'}
               </button>
@@ -578,6 +620,61 @@ D'LEON`
                 ))}
               </div>
             </Section>
+
+            {/* Painel de precificação (novo fluxo) */}
+            {isPricingPending && (
+              <Section title={'Precificação por peça'}>
+                {/* Vehicle condition */}
+                {(doc as any).vehicle_condition && (
+                  <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '8px', padding: '10px 12px', marginBottom: '12px', fontSize: '12px' }}>
+                    <span style={{ color: '#666', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Estado geral: </span>
+                    <span style={{ color: '#F0EEE9', fontWeight: '600' }}>
+                      {({ bom: 'Bom', regular: 'Regular', ruim: 'Ruim', nao_avaliado: 'Não avaliado' } as Record<string, string>)[(doc as any).vehicle_condition] ?? (doc as any).vehicle_condition}
+                    </span>
+                    {(doc as any).vehicle_notes && (
+                      <div style={{ color: '#888', marginTop: '4px', fontSize: '11px' }}>{(doc as any).vehicle_notes}</div>
+                    )}
+                  </div>
+                )}
+                {/* Per-item price inputs */}
+                {mobileEstimateItems.length === 0 ? (
+                  <div style={{ color: '#666', fontSize: '12px' }}>Nenhum painel com dano registrado.</div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {mobileEstimateItems.map(it => {
+                      const pid = it.part_id ?? ''
+                      const st = priceStatus[pid] ?? 'idle'
+                      const hasPrice = it.unit_price != null
+                      return (
+                        <div key={pid} style={{ display: 'grid', gridTemplateColumns: '1fr 100px 20px', gap: '6px', alignItems: 'center' }}>
+                          <div>
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: '#F0EEE9' }}>{it.part_label || pid}</div>
+                            <div style={{ fontSize: '10px', color: '#666', marginTop: '1px' }}>
+                              {it.damage_level} {it.dent_count ? `· ${it.dent_count}×` : ''}{(it as any).press_line ? ' ✦' : ''}
+                            </div>
+                          </div>
+                          <input
+                            style={{ ...INPUT, padding: '5px 8px', fontSize: '12px', textAlign: 'right', borderColor: !hasPrice ? '#a259ff55' : '#2A2A2A' }}
+                            type="number"
+                            min="0"
+                            placeholder={!hasPrice ? 'A definir' : '0'}
+                            value={priceInputs[pid] ?? (hasPrice ? String(it.unit_price) : '')}
+                            onChange={e => setPriceInputs(prev => ({ ...prev, [pid]: e.target.value }))}
+                            onBlur={() => handlePriceBlur(pid)}
+                          />
+                          <span style={{ fontSize: '10px', color: st === 'saved' ? '#1D9E75' : st === 'error' ? '#E24B4A' : st === 'saving' ? '#888' : (hasPrice ? '#1D9E75' : '#a259ff') }}>
+                            {st === 'saving' ? '…' : st === 'saved' ? '✓' : st === 'error' ? '!' : (hasPrice ? '✓' : '¥?')}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+                <div style={{ marginTop: '10px', padding: '8px 10px', background: '#141414', borderRadius: '6px', fontSize: '11px', color: '#666' }}>
+                  Preencha o preço por peça (sem multiplicar pela contagem de amassados). Clique fora para salvar. Use 0 para itens isentos.
+                </div>
+              </Section>
+            )}
 
             <Section title={'① PDR 作業工賞'}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 60px 80px 20px', gap: '4px', marginBottom: '6px', padding: '0 2px' }}>
