@@ -390,7 +390,11 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
                 {new Date(ev.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
               </div>
               <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '12px', color: '#F0EEE9' }}>{WO_EVENT_LABEL[ev.event_type] ?? ev.event_type}</div>
+                <div style={{ fontSize: '12px', color: '#F0EEE9' }}>
+                  {ev.event_type === 'ready_to_invoice' && ev.payload?.action === 'invoiced'
+                    ? 'Fatura emitida'
+                    : WO_EVENT_LABEL[ev.event_type] ?? ev.event_type}
+                </div>
                 {ev.payload?.reason_notes && <div style={{ fontSize: '11px', color: '#555', marginTop: '2px' }}>{ev.payload.reason_notes}</div>}
                 {ev.payload?.rejection_reason && <div style={{ fontSize: '11px', color: '#E24B4A', marginTop: '2px' }}>{ev.payload.rejection_reason}</div>}
                 {ev.payload?.part_label && <div style={{ fontSize: '11px', color: '#888', marginTop: '2px' }}>{ev.payload.part_label}</div>}
