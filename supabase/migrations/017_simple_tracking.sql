@@ -57,15 +57,15 @@ ALTER TABLE public.faturas
 CREATE SEQUENCE IF NOT EXISTS public.faturas_wo_numero_seq START 1;
 
 -- ─── 4. v_work_orders: expor colunas novas ──────────────────────────────────
+-- IMPORTANTE: as colunas existentes são preservadas na mesma ordem (posições 1-26).
+-- tracking_mode, qc_required e fatura_id são acrescentadas no final (posições 27-29)
+-- para não deslocar código que acessa colunas por posição.
 
 CREATE OR REPLACE VIEW public.v_work_orders AS
 SELECT
   wo.id,
   wo.wo_number,
   wo.status,
-  wo.tracking_mode,
-  wo.qc_required,
-  wo.fatura_id,
   wo.started_at,
   wo.finished_at,
   wo.qc_approved_at,
@@ -90,7 +90,11 @@ SELECT
   (SELECT COUNT(*) FROM public.work_order_items wi WHERE wi.work_order_id = wo.id)                                      AS total_items,
   (SELECT COUNT(*) FROM public.work_order_items wi WHERE wi.work_order_id = wo.id AND wi.status = 'completed')          AS completed_items,
   -- pausa ativa
-  (SELECT COUNT(*) FROM public.work_order_pauses wp WHERE wp.work_order_id = wo.id AND wp.ended_at IS NULL) > 0        AS is_paused
+  (SELECT COUNT(*) FROM public.work_order_pauses wp WHERE wp.work_order_id = wo.id AND wp.ended_at IS NULL) > 0        AS is_paused,
+  -- colunas novas (acrescentadas no final para não deslocar as existentes)
+  wo.tracking_mode,
+  wo.qc_required,
+  wo.fatura_id
 FROM public.work_orders wo
 JOIN public.cases     c  ON c.id  = wo.case_id
 JOIN public.customers cu ON cu.id = c.customer_id
