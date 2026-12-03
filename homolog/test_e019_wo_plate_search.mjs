@@ -9,15 +9,20 @@
  *   B-04  OS de outra operação não aparece na fila do técnico
  *   B-05  Normalização: busca com hífen e sem hífen encontra a mesma OS
  *   B-06  Normalização: busca em maiúsculas encontra a mesma OS
+ *   B-04a WO da operação autorizada aparece na fila
+ *   B-04b WO de outra operação não aparece na fila
+ *   B-04c Guard bloqueia consulta à operação sem vínculo
+ *   S-01  Perfil tecnico, op autorizada: guard passa → recebe WOs
+ *   S-02  Perfil tecnico, op sem vínculo: guard retorna []
  *
- * Os testes B-01 a B-06 exercem a lógica de filtro JS (normalizePlate) igual
- * à do componente MobileHomeSimples.tsx.
- * O teste B-04 verifica o isolamento a nível de banco via getSimpleWOQueue.
+ * URL travada: krvqidwcmbuhivnjzslf (homologação)
+ * Limpeza: remove apenas os registros criados nesta execução (IDs por randomUUID).
  *
  * Uso:
  *   node homolog/test_e019_wo_plate_search.mjs
  */
 
+import { randomUUID }    from 'crypto'
 import { readFileSync }  from 'fs'
 import { fileURLToPath } from 'url'
 import { join, dirname } from 'path'
@@ -28,6 +33,9 @@ const __dirname  = dirname(__filename)
 const envPath    = join(__dirname, '..', '.env.homolog')
 
 // ─── Env ──────────────────────────────────────────────────────────────────────
+
+const HOMOLOG_PROJECT = 'krvqidwcmbuhivnjzslf'
+const PROD_PROJECT    = 'arikuodlfpjrtbwlxnvl'
 
 let url, serviceKey, anonKey
 try {
@@ -45,11 +53,16 @@ try {
   process.exit(1)
 }
 
-if (url.includes('arikuodlfpjrtbwlxnvl')) {
+if (url.includes(PROD_PROJECT)) {
   console.error('🚨 PARE: variável aponta para PRODUÇÃO! Abortando.')
   process.exit(1)
 }
-console.log(`\n🔗 ${url}\n   (confirmado: não é produção)\n`)
+if (!url.includes(HOMOLOG_PROJECT)) {
+  console.error(`🚨 PARE: URL não corresponde ao projeto de homologação (${HOMOLOG_PROJECT}).`)
+  console.error(`   URL lida: ${url}`)
+  process.exit(1)
+}
+console.log(`\n🔗 ${url}\n   (confirmado: projeto homologação ${HOMOLOG_PROJECT})\n`)
 
 // ─── Clientes ─────────────────────────────────────────────────────────────────
 
@@ -59,6 +72,17 @@ const svc = createClient(url, serviceKey, {
 
 const TS        = Date.now()
 const TEST_PASS = `Hom@${TS}`.slice(0, 20)
+
+// IDs exclusivos desta execução — cada run é completamente isolado
+const OP_A_ID      = randomUUID()
+const OP_B_ID      = randomUUID()
+const VEHICLE_A_ID = randomUUID()
+const VEHICLE_B_ID = randomUUID()
+const CASE_A_ID    = randomUUID()
+const CASE_B_ID    = randomUUID()
+
+// Cliente seed (criado pelo seed 002, sempre presente em homolog)
+const CUSTOMER_ID = 'c0000000-0000-0000-0000-000000000001'
 
 async function signIn(email) {
   const c = createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } })
@@ -93,7 +117,7 @@ async function createUser(email, perfil) {
     uid = data.user.id
   }
   await svc.from('perfis').upsert(
-    { id: uid, perfil, ativo: true, nome: `Test ${perfil} E019` },
+    { id: uid, perfil, ativo: true, nome: `Test ${perfil} E019 ${TS}` },
     { onConflict: 'id' }
   )
   return uid
@@ -111,92 +135,7 @@ function filterByPlate(queue, query) {
   return queue.filter(wo => normalizePlate(wo.vehicle_plate).includes(q))
 }
 
-// ─── Seed IDs ─────────────────────────────────────────────────────────────────
-
-const CUSTOMER_ID = 'c0000000-0000-0000-0000-000000000001'  // seed 002
-
-// Operações criadas por este teste
-const OP_E019_A = 'e0190001-0000-0000-0000-000000000001'  // operação do técnico
-const OP_E019_B = 'e0190002-0000-0000-0000-000000000001'  // outra operação
-
-// Veículos com placas conhecidas
-const VEHICLE_E019_A = 'd0190001-0000-0000-0000-000000000001'  // placa ABC-1234
-const VEHICLE_E019_B = 'd0190002-0000-0000-0000-000000000002'  // placa XYZ-5678
-
-// Cases e WOs
-const CASE_E019_A  = 'f0190001-0000-0000-0000-000000000001'  // → OP_E019_A
-const CASE_E019_B  = 'f0190002-0000-0000-0000-000000000002'  // → OP_E019_B
-
-// ─── Setup ────────────────────────────────────────────────────────────────────
-
-async function setup() {
-  section('SETUP — Usuários e dados de teste E019')
-
-  const tecnicoEmail = `tecnico_019_${TS}@test.dleon`
-  const tecnicoId    = await createUser(tecnicoEmail, 'tecnico')
-
-  // Técnico cadastrado
-  const techId = `b0190000-0000-0000-${TS.toString().slice(-4)}-000000000001`
-  await svc.from('technicians').upsert(
-    { id: techId, name: 'Técnico E019', active: true, user_id: tecnicoId },
-    { onConflict: 'id' }
-  )
-
-  // Operações
-  await svc.from('operations').upsert([
-    { id: OP_E019_A, name: 'Op E019-A (técnico)', status: 'active', tracking_mode: 'simple' },
-    { id: OP_E019_B, name: 'Op E019-B (outra)',   status: 'active', tracking_mode: 'simple' },
-  ], { onConflict: 'id' })
-
-  // Vínculo técnico → OP_E019_A apenas (não OP_E019_B)
-  await svc.from('operation_members').upsert(
-    { technician_id: techId, operation_id: OP_E019_A, left_at: null },
-    { onConflict: 'technician_id,operation_id' }
-  )
-
-  // Veículos
-  await svc.from('vehicles').upsert([
-    { id: VEHICLE_E019_A, make: 'Toyota', model: 'Corolla', year: 2022, plate: 'ABC-1234' },
-    { id: VEHICLE_E019_B, make: 'Honda',  model: 'Civic',   year: 2021, plate: 'XYZ-5678' },
-  ], { onConflict: 'id' })
-
-  // Cases
-  await svc.from('cases').upsert([
-    { id: CASE_E019_A, case_number: 'E019-CASE-A', customer_id: CUSTOMER_ID,
-      vehicle_id: VEHICLE_E019_A, operation_id: OP_E019_A, status: 'active' },
-    { id: CASE_E019_B, case_number: 'E019-CASE-B', customer_id: CUSTOMER_ID,
-      vehicle_id: VEHICLE_E019_B, operation_id: OP_E019_B, status: 'active' },
-  ], { onConflict: 'id' })
-
-  // Criar WOs
-  const { data: woA, error: woAErr } = await svc
-    .from('work_orders')
-    .insert({ case_id: CASE_E019_A, tracking_mode: 'simple', qc_required: false })
-    .select('id, wo_number')
-    .single()
-  if (woAErr) throw new Error('criar WO-A: ' + woAErr.message)
-
-  const { data: woB, error: woBErr } = await svc
-    .from('work_orders')
-    .insert({ case_id: CASE_E019_B, tracking_mode: 'simple', qc_required: false })
-    .select('id, wo_number')
-    .single()
-  if (woBErr) throw new Error('criar WO-B: ' + woBErr.message)
-
-  console.log(`  Técnico: ${tecnicoEmail}`)
-  console.log(`  WO-A: ${woA.wo_number} (placa ABC-1234, op E019-A)`)
-  console.log(`  WO-B: ${woB.wo_number} (placa XYZ-5678, op E019-B)`)
-
-  return { tecnicoEmail, tecnicoId, techId, woAId: woA.id, woBId: woB.id }
-}
-
 // ─── Simulação do getSimpleWOQueue (réplica para testes, COM guard) ───────────
-//
-// Replica o guard introduzido na versão com validação de vínculo ativo:
-//   1. auth.getUser()           → usuário autenticado
-//   2. technicians(user_id)     → técnico ativo
-//   3. operation_members        → vínculo ativo (left_at IS NULL)
-//   Se qualquer passo falhar → retorna [] sem consultar work_orders.
 
 async function getSimpleWOQueue(client, operationId) {
   // ── Guard ──────────────────────────────────────────────────────────────────
@@ -240,118 +179,193 @@ async function getSimpleWOQueue(client, operationId) {
   }))
 }
 
+// ─── Setup ────────────────────────────────────────────────────────────────────
+
+async function setup() {
+  section('SETUP — Usuários e dados de teste E019')
+
+  const tecnicoEmail = `tecnico_019_${TS}@test.dleon`
+  const tecnicoId    = await createUser(tecnicoEmail, 'tecnico')
+  const techId       = randomUUID()
+
+  // Técnico ativo vinculado ao usuário
+  const { error: techErr } = await svc.from('technicians').insert(
+    { id: techId, name: `Técnico E019 ${TS}`, active: true, user_id: tecnicoId }
+  )
+  if (techErr) throw new Error('insert technician: ' + techErr.message)
+
+  // Duas operações em modo simples — exclusivas desta run
+  const { error: opErr } = await svc.from('operations').insert([
+    { id: OP_A_ID, name: `Op E019-A ${TS}`, status: 'active', tracking_mode: 'simple' },
+    { id: OP_B_ID, name: `Op E019-B ${TS}`, status: 'active', tracking_mode: 'simple' },
+  ])
+  if (opErr) throw new Error('insert operations: ' + opErr.message)
+
+  // Vínculo técnico → OP_A apenas (não OP_B)
+  const { error: memErr } = await svc.from('operation_members').insert(
+    { technician_id: techId, operation_id: OP_A_ID, left_at: null }
+  )
+  if (memErr) throw new Error('insert operation_member: ' + memErr.message)
+
+  // Veículos com placas fixas e conhecidas
+  const { error: vErr } = await svc.from('vehicles').insert([
+    { id: VEHICLE_A_ID, make: 'Toyota', model: 'Corolla', year: 2022, plate: 'ABC-1234' },
+    { id: VEHICLE_B_ID, make: 'Honda',  model: 'Civic',   year: 2021, plate: 'XYZ-5678' },
+  ])
+  if (vErr) throw new Error('insert vehicles: ' + vErr.message)
+
+  // Cases — um por operação
+  const { error: cErr } = await svc.from('cases').insert([
+    { id: CASE_A_ID, case_number: `E019A-${TS}`, customer_id: CUSTOMER_ID,
+      vehicle_id: VEHICLE_A_ID, operation_id: OP_A_ID, status: 'active' },
+    { id: CASE_B_ID, case_number: `E019B-${TS}`, customer_id: CUSTOMER_ID,
+      vehicle_id: VEHICLE_B_ID, operation_id: OP_B_ID, status: 'active' },
+  ])
+  if (cErr) throw new Error('insert cases: ' + cErr.message)
+
+  // Work orders com wo_number explícito
+  const { data: woA, error: woAErr } = await svc
+    .from('work_orders')
+    .insert({ case_id: CASE_A_ID, wo_number: `WO-E019A-${TS}`,
+              tracking_mode: 'simple', qc_required: false, status: 'waiting' })
+    .select('id, wo_number')
+    .single()
+  if (woAErr) throw new Error('insert WO-A: ' + woAErr.message)
+
+  const { data: woB, error: woBErr } = await svc
+    .from('work_orders')
+    .insert({ case_id: CASE_B_ID, wo_number: `WO-E019B-${TS}`,
+              tracking_mode: 'simple', qc_required: false, status: 'waiting' })
+    .select('id, wo_number')
+    .single()
+  if (woBErr) throw new Error('insert WO-B: ' + woBErr.message)
+
+  console.log(`  Técnico : ${tecnicoEmail}`)
+  console.log(`  WO-A    : ${woA.wo_number}  (placa ABC-1234, op OP_A)`)
+  console.log(`  WO-B    : ${woB.wo_number}  (placa XYZ-5678, op OP_B — sem vínculo)`)
+
+  return { tecnicoEmail, tecnicoId, techId, woAId: woA.id, woBId: woB.id }
+}
+
 // ─── Testes ───────────────────────────────────────────────────────────────────
 
 async function runTests({ tecnicoEmail, woAId, woBId }) {
-  section('B — Busca por placa (lógica de filtro JS)')
 
-  // Montar queue simulada como recebida pelo componente
+  // ── B-01..B-06: lógica de filtro JS (normalizePlate) ──────────────────────
+  section('B — Busca por placa (filtro JS, sem hit ao banco)')
+
   const fakeQueue = [
-    { id: woAId, wo_number: 'WO-TEST-A', status: 'waiting', vehicle_plate: 'ABC-1234', customer_name: 'Cliente Teste' },
-    // WO-B NÃO está na fila do técnico (outra operação) — confirmado em B-04
+    { id: woAId, wo_number: `WO-E019A-${TS}`, status: 'waiting',
+      vehicle_plate: 'ABC-1234', customer_name: 'Cliente Teste' },
   ]
 
-  // B-01: placa completa
   const r01 = filterByPlate(fakeQueue, 'ABC-1234')
   r01.length === 1 && r01[0].id === woAId
     ? pass('B-01  Placa completa "ABC-1234" encontra a OS')
-    : fail('B-01  Placa completa "ABC-1234"', `resultado: ${JSON.stringify(r01)}`)
+    : fail('B-01  Placa completa "ABC-1234"', JSON.stringify(r01))
 
-  // B-02: placa parcial (3 chars)
   const r02 = filterByPlate(fakeQueue, 'ABC')
   r02.length === 1 && r02[0].id === woAId
     ? pass('B-02  Placa parcial "ABC" encontra a OS')
-    : fail('B-02  Placa parcial "ABC"', `resultado: ${JSON.stringify(r02)}`)
+    : fail('B-02  Placa parcial "ABC"', JSON.stringify(r02))
 
-  // B-03: busca sem resultado
   const r03 = filterByPlate(fakeQueue, 'ZZZ')
   r03.length === 0
     ? pass('B-03  Placa inexistente "ZZZ" retorna array vazio')
-    : fail('B-03  Placa inexistente "ZZZ"', `resultado: ${JSON.stringify(r03)}`)
+    : fail('B-03  Placa inexistente "ZZZ"', JSON.stringify(r03))
 
-  // B-05: com hífen vs sem hífen
   const r05a = filterByPlate(fakeQueue, 'ABC-1234')
   const r05b = filterByPlate(fakeQueue, 'ABC1234')
   r05a.length === 1 && r05b.length === 1 && r05a[0].id === r05b[0].id
     ? pass('B-05  "ABC-1234" e "ABC1234" encontram a mesma OS')
     : fail('B-05  Normalização hífen', `com: ${r05a.length}, sem: ${r05b.length}`)
 
-  // B-06: maiúsculas vs minúsculas
   const r06a = filterByPlate(fakeQueue, 'abc-1234')
   const r06b = filterByPlate(fakeQueue, 'ABC-1234')
   r06a.length === 1 && r06b.length === 1 && r06a[0].id === r06b[0].id
     ? pass('B-06  Busca em minúsculas "abc-1234" encontra a OS')
     : fail('B-06  Normalização maiúsculas', `lower: ${r06a.length}, upper: ${r06b.length}`)
 
-  section('B-04 — Isolamento: OS de outra operação não aparece na fila')
+  // ── B-04 / S: guard + isolamento de banco ─────────────────────────────────
+  section('B-04 + S — Isolamento DB e guard de vínculo (técnico autenticado)')
 
-  // Autenticar técnico
   let tecnicoClient
   try {
     tecnicoClient = await signIn(tecnicoEmail)
   } catch (e) {
-    fail('B-04  Login do técnico', e.message)
+    fail('Login do técnico (bloqueia B-04 e S)', e.message)
     return
   }
 
-  // Fila da operação do técnico (OP_E019_A)
-  const queueA = await getSimpleWOQueue(tecnicoClient, OP_E019_A)
+  // Fila da operação autorizada
+  const queueA    = await getSimpleWOQueue(tecnicoClient, OP_A_ID)
   const queueAIds = queueA.map(w => w.id)
 
-  // A WO da operação correta deve aparecer
   queueAIds.includes(woAId)
-    ? pass('B-04a  WO da op do técnico aparece na fila (OP_E019_A)')
-    : fail('B-04a  WO da op do técnico', `fila: ${JSON.stringify(queueAIds)}`)
+    ? pass('B-04a  WO da op autorizada aparece na fila (OP_A)')
+    : fail('B-04a  WO da op autorizada', `fila: ${JSON.stringify(queueAIds)}`)
 
-  // A WO da outra operação NÃO deve aparecer
   !queueAIds.includes(woBId)
-    ? pass('B-04b  WO de outra operação não aparece na fila (placa XYZ-5678 ausente)')
-    : fail('B-04b  WO de outra op deveria estar fora da fila', `fila: ${JSON.stringify(queueAIds)}`)
+    ? pass('B-04b  WO de outra op não aparece na fila (placa XYZ-5678 ausente)')
+    : fail('B-04b  WO de outra op deveria estar fora da fila', JSON.stringify(queueAIds))
 
-  // Fila com técnico autenticado na OP_E019_B — guard bloqueia (sem vínculo)
-  const queueB = await getSimpleWOQueue(tecnicoClient, OP_E019_B)
+  // Consulta à operação sem vínculo — guard deve bloquear
+  const queueB    = await getSimpleWOQueue(tecnicoClient, OP_B_ID)
   const queueBIds = queueB.map(w => w.id)
-  !queueBIds.includes(woAId)
-    ? pass('B-04c  Guard bloqueia consulta a OP_E019_B (sem vínculo ativo)')
-    : fail('B-04c  Guard deveria bloquear OP_E019_B', `queue B: ${JSON.stringify(queueBIds)}`)
 
-  section('S — Guard de vínculo ativo em getSimpleWOQueue (perfil tecnico)')
+  queueB.length === 0
+    ? pass('B-04c  Guard bloqueia consulta a OP_B (sem vínculo ativo) → []')
+    : fail('B-04c  Guard deveria bloquear OP_B', JSON.stringify(queueBIds))
 
-  // S-01: técnico com perfil=tecnico consulta a operação autorizada → recebe WOs
-  const sQueue1 = await getSimpleWOQueue(tecnicoClient, OP_E019_A)
-  sQueue1.length > 0 && sQueue1.some(w => w.id === woAId)
-    ? pass('S-01  Perfil tecnico, op autorizada: recebe a WO (guard passa)')
-    : fail('S-01  Perfil tecnico, op autorizada', `fila: ${JSON.stringify(sQueue1.map(w=>w.id))}`)
+  section('S — Guard de vínculo ativo (perfil tecnico)')
 
-  // S-02: técnico com perfil=tecnico consulta operação sem vínculo → [] (guard bloqueia)
-  const sQueue2 = await getSimpleWOQueue(tecnicoClient, OP_E019_B)
-  sQueue2.length === 0
+  const sQ1 = await getSimpleWOQueue(tecnicoClient, OP_A_ID)
+  sQ1.length > 0 && sQ1.some(w => w.id === woAId)
+    ? pass('S-01  Perfil tecnico, op autorizada: guard passa → recebe WO')
+    : fail('S-01  Perfil tecnico, op autorizada', JSON.stringify(sQ1.map(w => w.id)))
+
+  const sQ2 = await getSimpleWOQueue(tecnicoClient, OP_B_ID)
+  sQ2.length === 0
     ? pass('S-02  Perfil tecnico, op sem vínculo: guard retorna [] sem expor WOs')
-    : fail('S-02  Guard deveria retornar [] para OP sem vínculo', `fila: ${JSON.stringify(sQueue2.map(w=>w.id))}`)
+    : fail('S-02  Guard deveria retornar []', JSON.stringify(sQ2.map(w => w.id)))
 }
 
-// ─── Cleanup ──────────────────────────────────────────────────────────────────
+// ─── Cleanup — remove apenas registros criados nesta execução ─────────────────
 
-async function cleanup(woAId, woBId) {
-  section('CLEANUP')
-  if (woAId) await svc.from('work_orders').delete().eq('id', woAId)
-  if (woBId) await svc.from('work_orders').delete().eq('id', woBId)
-  await svc.from('cases').delete().in('id', [CASE_E019_A, CASE_E019_B])
-  await svc.from('vehicles').delete().in('id', [VEHICLE_E019_A, VEHICLE_E019_B])
-  await svc.from('operation_members').delete().eq('operation_id', OP_E019_A)
-  await svc.from('operations').delete().in('id', [OP_E019_A, OP_E019_B])
-  console.log('  Dados de teste removidos.')
+async function cleanup({ woAId, woBId, techId, tecnicoId }) {
+  section('CLEANUP — registros desta execução')
+
+  // FK order: work_orders → cases → vehicles / operation_members → technicians → operations
+  const steps = [
+    () => [woAId, woBId].some(Boolean)
+            ? svc.from('work_orders').delete().in('id', [woAId, woBId].filter(Boolean))
+            : null,
+    () => svc.from('cases').delete().in('id', [CASE_A_ID, CASE_B_ID]),
+    () => svc.from('vehicles').delete().in('id', [VEHICLE_A_ID, VEHICLE_B_ID]),
+    () => techId ? svc.from('operation_members').delete().eq('technician_id', techId) : null,
+    () => techId ? svc.from('technicians').delete().eq('id', techId) : null,
+    () => svc.from('operations').delete().in('id', [OP_A_ID, OP_B_ID]),
+    () => tecnicoId ? svc.from('perfis').delete().eq('id', tecnicoId) : null,
+    () => tecnicoId ? svc.auth.admin.deleteUser(tecnicoId) : null,
+  ]
+
+  for (const step of steps) {
+    const result = await step()
+    if (result?.error) console.warn('  ⚠️  cleanup aviso:', result.error.message)
+  }
+
+  console.log('  Registros desta run removidos.')
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
-  const { tecnicoEmail, woAId, woBId } = await setup()
-
+  let ctx = {}
   try {
-    await runTests({ tecnicoEmail, woAId, woBId })
+    ctx = await setup()
+    await runTests(ctx)
   } finally {
-    await cleanup(woAId, woBId)
+    await cleanup(ctx)
   }
 
   console.log(`\n${'─'.repeat(48)}`)
