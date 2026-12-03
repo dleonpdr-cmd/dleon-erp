@@ -8,7 +8,7 @@ import {
 import {
   OP_STATUS_LABEL, OP_STATUS_COLOR, MEMBER_ROLE_LABEL,
   type Operation, type OperationMember,
-  type OperationStatus, type MemberRole, type BudgetTypeDefault,
+  type OperationStatus, type MemberRole, type BudgetTypeDefault, type TrackingMode,
 } from '@/app/api/operations/constants'
 import type { WorkflowTemplate } from '@/app/api/workflow/constants'
 
@@ -71,6 +71,8 @@ export default function OperationShell({ operation: initial, cases: initialCases
     customer_id: op.customer_id ?? '',
     status: op.status,
     budget_type_default: op.budget_type_default,
+    tracking_mode: (op.tracking_mode ?? 'detailed') as TrackingMode,
+    qc_required: op.qc_required ?? true,
     target_vehicle_count: op.target_vehicle_count ? String(op.target_vehicle_count) : '',
     start_date: op.start_date ?? '',
     end_date: op.end_date ?? '',
@@ -108,6 +110,8 @@ export default function OperationShell({ operation: initial, cases: initialCases
         customer_id: editForm.customer_id || null,
         status: editForm.status as OperationStatus,
         budget_type_default: editForm.budget_type_default as any,
+        tracking_mode: editForm.tracking_mode,
+        qc_required: editForm.qc_required,
         target_vehicle_count: editForm.target_vehicle_count ? Number(editForm.target_vehicle_count) : null,
         start_date: editForm.start_date || null,
         end_date: editForm.end_date || null,
@@ -122,6 +126,8 @@ export default function OperationShell({ operation: initial, cases: initialCases
           customer_name: customers.find(c => c.id === editForm.customer_id)?.name ?? prev.customer_name,
           status: editForm.status as OperationStatus,
           budget_type_default: editForm.budget_type_default as any,
+          tracking_mode: editForm.tracking_mode,
+          qc_required: editForm.qc_required,
           target_vehicle_count: editForm.target_vehicle_count ? Number(editForm.target_vehicle_count) : null,
           start_date: editForm.start_date || null,
           end_date: editForm.end_date || null,
@@ -203,6 +209,8 @@ export default function OperationShell({ operation: initial, cases: initialCases
               { label: 'Cliente',          value: op.customer_name ?? '—' },
               { label: 'Status',           value: OP_STATUS_LABEL[op.status] },
               { label: 'Orçamento padrão', value: op.budget_type_default === 'batch' ? 'Lote / Pátio' : 'Individual' },
+              { label: 'Modo de OS',       value: (op.tracking_mode ?? 'detailed') === 'simple' ? 'Simples' : 'Detalhado' },
+              { label: 'Conferência',      value: (op.qc_required ?? true) ? 'Obrigatória' : 'Dispensada' },
               { label: 'Meta de veículos', value: op.target_vehicle_count ? String(op.target_vehicle_count) : '—' },
               { label: 'Início',           value: op.start_date ? new Date(op.start_date).toLocaleDateString('pt-BR') : '—' },
               { label: 'Fim previsto',     value: op.end_date   ? new Date(op.end_date).toLocaleDateString('pt-BR')   : '—' },
@@ -246,6 +254,20 @@ export default function OperationShell({ operation: initial, cases: initialCases
               <select value={editForm.budget_type_default} onChange={e => setEditForm(f => ({ ...f, budget_type_default: e.target.value as BudgetTypeDefault }))} style={{ ...input, width: '100%' }}>
                 <option value="individual">Individual</option>
                 <option value="batch">Lote / Pátio</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Modo de OS</label>
+              <select value={editForm.tracking_mode} onChange={e => setEditForm(f => ({ ...f, tracking_mode: e.target.value as TrackingMode }))} style={{ ...input, width: '100%' }}>
+                <option value="detailed">Detalhado</option>
+                <option value="simple">Simples</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Conferência final</label>
+              <select value={String(editForm.qc_required)} onChange={e => setEditForm(f => ({ ...f, qc_required: e.target.value === 'true' }))} style={{ ...input, width: '100%' }}>
+                <option value="true">Obrigatória</option>
+                <option value="false">Dispensada</option>
               </select>
             </div>
             <div>

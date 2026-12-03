@@ -1,6 +1,7 @@
 'use server'
 
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import { QC_CHECKS } from './constants'
 
@@ -8,7 +9,9 @@ import { QC_CHECKS } from './constants'
 
 export type WOStatus =
   | 'waiting' | 'in_progress' | 'paused' | 'waiting_qc'
-  | 'qc_rejected' | 'completed' | 'ready_to_invoice' | 'cancelled'
+  | 'qc_rejected' | 'completed' | 'ready_to_invoice' | 'invoiced' | 'cancelled'
+
+export type TrackingMode = 'detailed' | 'simple'
 
 export type ItemStatus = 'pending' | 'in_progress' | 'completed' | 'issue'
 
@@ -69,6 +72,9 @@ export type WorkOrder = {
   case_id: string
   document_id: string | null
   status: WOStatus
+  tracking_mode: TrackingMode
+  qc_required: boolean
+  fatura_id: string | null
   responsible_technician_id: string | null
   items_snapshot: any
   notes: string | null
@@ -243,6 +249,26 @@ export async function createWorkOrder(
   const seq  = String((count ?? 0) + 1).padStart(6, '0')
   const woNumber = `OS-${year}-${seq}`
 
+  // Buscar configuração de modo da operação associada ao caso
+  let trackingMode: TrackingMode = 'detailed'
+  let qcRequired = true
+  const { data: caseData } = await supabase
+    .from('cases')
+    .select('operation_id')
+    .eq('id', caseId)
+    .single()
+  if (caseData?.operation_id) {
+    const { data: op } = await supabase
+      .from('operations')
+      .select('tracking_mode, qc_required')
+      .eq('id', caseData.operation_id)
+      .single()
+    if (op) {
+      trackingMode = (op.tracking_mode ?? 'detailed') as TrackingMode
+      qcRequired   = op.qc_required ?? true
+    }
+  }
+
   // Buscar itens do documento aprovado para snapshot
   let itemsSnapshot: any[] = []
   if (payload.documentId) {
@@ -262,6 +288,8 @@ export async function createWorkOrder(
       case_id:                    caseId,
       document_id:                payload.documentId ?? null,
       status:                     'waiting',
+      tracking_mode:              trackingMode,
+      qc_required:                qcRequired,
       responsible_technician_id:  payload.responsibleTechnicianId ?? null,
       items_snapshot:             itemsSnapshot,
       notes:                      payload.notes ?? null,
@@ -272,7 +300,8 @@ export async function createWorkOrder(
 
   if (error || !wo) return { id: null, error: error?.message ?? 'Erro ao criar OS' }
 
-  // Criar work_order_items a partir do snapshot
+  // Criar work_order_items a partir do snapshot (modo detalhado)
+  // No modo simples, itens são criados mas o técnico não os marca individualmente
   if (itemsSnapshot.length > 0) {
     const items = itemsSnapshot
       .filter((it: any) => it.section === 'pdr' || it.item_type === 'pdr_repair')
@@ -302,11 +331,134 @@ export async function createWorkOrder(
     })
   }
 
-  await logEvent(supabase, wo.id, 'created', user.id, { wo_number: woNumber, case_id: caseId })
+  await logEvent(supabase, wo.id, 'created', user.id, {
+    wo_number: woNumber,
+    case_id: caseId,
+    tracking_mode: trackingMode,
+    qc_required: qcRequired,
+  })
 
   revalidatePath(`/cases/${caseId}`)
   revalidatePath('/work-orders')
   return { id: wo.id, error: null }
+}
+
+// ─── getSimpleWOQueue ─────────────────────────────────────────────────────────
+// Retorna WOs não-terminais de uma operação (modo simples — sem checklist).
+// Usa cases.operation_id como elo entre work_orders e operações.
+
+export type SimpleWOQueueItem = {
+  id: string
+  wo_number: string
+  status: string
+  tracking_mode: string
+  qc_required: boolean
+  case_number: string
+  customer_name: string
+  vehicle_make: string
+  vehicle_model: string
+  vehicle_year: number
+  vehicle_plate: string
+}
+
+export async function getSimpleWOQueue(operationId: string): Promise<SimpleWOQueueItem[]> {
+  const supabase = await createSupabaseServerClient()
+  const { data } = await supabase
+    .from('work_orders')
+    .select(`
+      id, wo_number, status, tracking_mode, qc_required,
+      cases!inner(case_number, operation_id, customers(name), vehicles(make, model, year, plate))
+    `)
+    .eq('cases.operation_id', operationId)
+    .not('status', 'in', '("completed","ready_to_invoice","invoiced","cancelled")')
+    .order('created_at')
+
+  return (data ?? []).map((wo: any) => ({
+    id:            wo.id,
+    wo_number:     wo.wo_number,
+    status:        wo.status,
+    tracking_mode: wo.tracking_mode,
+    qc_required:   wo.qc_required,
+    case_number:   wo.cases?.case_number ?? '',
+    customer_name: wo.cases?.customers?.name ?? '',
+    vehicle_make:  wo.cases?.vehicles?.make ?? '',
+    vehicle_model: wo.cases?.vehicles?.model ?? '',
+    vehicle_year:  wo.cases?.vehicles?.year ?? 0,
+    vehicle_plate: wo.cases?.vehicles?.plate ?? '',
+  }))
+}
+
+// ─── checkWOOperationAccess ───────────────────────────────────────────────────
+// Regras de autorização para Iniciar / Finalizar uma OS:
+//
+//  Escritório (admin | staff | orcamentista):
+//    → perfil verificado explicitamente via service role na tabela "perfis".
+//    → Autorizado mesmo em OS sem operação vinculada.
+//
+//  Técnico (perfil = 'tecnico'):
+//    → Exige cadastro em "technicians" + vínculo ativo em "operation_members".
+//    → Qualquer falha (sem cadastro, sem vínculo, erro de consulta) → bloqueia.
+//
+//  Qualquer outro perfil ou conta inativa → bloqueia.
+
+const OFFICE_PERFIS = new Set(['admin', 'staff', 'orcamentista'])
+
+async function checkWOOperationAccess(
+  supabase: any,
+  userId: string,
+  caseId: string,
+): Promise<string | null> {
+  // 1. Buscar perfil via service role (bypass RLS na tabela perfis)
+  const serviceSupabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { cookies: { getAll: () => [], setAll: () => {} } },
+  )
+  const { data: perfilRow, error: perfilError } = await serviceSupabase
+    .from('perfis')
+    .select('perfil, ativo')
+    .eq('id', userId)
+    .single()
+
+  // Sem perfil ou conta inativa → bloqueia
+  if (perfilError || !perfilRow?.ativo) return 'Acesso negado'
+
+  const perfil: string = perfilRow.perfil ?? 'tecnico'
+
+  // 2. Escritório / admin → autorizado (preserva acesso a OS sem operação)
+  if (OFFICE_PERFIS.has(perfil)) return null
+
+  // 3. Apenas técnicos seguem para verificação de vínculo
+  if (perfil !== 'tecnico') return 'Perfil sem autorização para operar OS'
+
+  // 3a. Exige cadastro em technicians
+  const { data: tech, error: techError } = await supabase
+    .from('technicians')
+    .select('id')
+    .eq('user_id', userId)
+    .single()
+  if (techError || !tech) return 'Técnico não cadastrado no sistema'
+
+  // 3b. Buscar operation_id do caso
+  const { data: caseData, error: caseError } = await supabase
+    .from('cases')
+    .select('operation_id')
+    .eq('id', caseId)
+    .single()
+  if (caseError || !caseData) return 'Caso não encontrado'
+  if (!caseData.operation_id) return 'OS sem operação vinculada'
+
+  // 3c. Exige membership ativo — qualquer erro ou ausência → bloqueia
+  const { data: member, error: memberError } = await supabase
+    .from('operation_members')
+    .select('id')
+    .eq('technician_id', tech.id)
+    .eq('operation_id', caseData.operation_id)
+    .is('left_at', null)
+    .maybeSingle()
+  if (memberError || !member) return 'Técnico não autorizado para esta OS'
+
+  return null
 }
 
 // ─── startRepair ──────────────────────────────────────────────────────────────
@@ -318,7 +470,10 @@ export async function startRepair(workOrderId: string): Promise<{ error: string 
 
   const { data: wo } = await supabase.from('work_orders').select('status, started_at, case_id').eq('id', workOrderId).single()
   if (!wo) return { error: 'OS não encontrada' }
-  if (!['waiting', 'paused'].includes(wo.status)) return { error: `Não é possível iniciar OS com status ${wo.status}` }
+  if (!['waiting', 'paused', 'in_progress'].includes(wo.status)) return { error: `Não é possível iniciar OS com status ${wo.status}` }
+
+  const accessError = await checkWOOperationAccess(supabase, user.id, wo.case_id)
+  if (accessError) return { error: accessError }
 
   const now = new Date().toISOString()
 
@@ -330,7 +485,7 @@ export async function startRepair(workOrderId: string): Promise<{ error: string 
       .eq('work_order_id', workOrderId)
       .is('ended_at', null)
     await logEvent(supabase, workOrderId, 'resumed', user.id, {})
-  } else {
+  } else if (wo.status === 'waiting') {
     await logEvent(supabase, workOrderId, 'started', user.id, {})
   }
 
@@ -409,48 +564,148 @@ export async function updateItemStatus(
 }
 
 // ─── finishRepair ─────────────────────────────────────────────────────────────
+// Comportamento depende de tracking_mode e qc_required:
+//
+//  detailed                → waiting_qc + quality_checks com 10 itens (comportamento original)
+//  simple + qc_required    → waiting_qc + quality_checks sem itens (conferência de um clique)
+//  simple + !qc_required   → completed diretamente (sem QC)
 
 export async function finishRepair(workOrderId: string): Promise<{ error: string | null }> {
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
-  const { data: wo } = await supabase.from('work_orders').select('status, case_id').eq('id', workOrderId).single()
+  const { data: wo } = await supabase
+    .from('work_orders')
+    .select('status, case_id, tracking_mode, qc_required')
+    .eq('id', workOrderId)
+    .single()
   if (!wo) return { error: 'OS não encontrada' }
   if (wo.status !== 'in_progress') return { error: 'Somente OS em andamento pode ser finalizada' }
 
-  // Verificar se há painéis com issue ou pending (aviso, não bloqueio na fase 1)
-  const { data: items } = await supabase.from('work_order_items').select('status').eq('work_order_id', workOrderId)
-  const pending = (items ?? []).filter(i => i.status === 'pending').length
-  if (pending > 0) return { error: `${pending} painel(is) ainda pendente(s). Conclua ou marque como issue antes de finalizar.` }
+  const accessError = await checkWOOperationAccess(supabase, user.id, wo.case_id)
+  if (accessError) return { error: accessError }
 
   const now = new Date().toISOString()
-  await supabase.from('work_orders').update({ status: 'waiting_qc', finished_at: now, updated_at: now }).eq('id', workOrderId)
 
-  // Criar QC pendente com checklist
-  const { data: qc } = await supabase.from('quality_checks').insert({
-    work_order_id: workOrderId,
-    status: 'pending',
-  }).select('id').single()
+  if (wo.tracking_mode === 'simple') {
+    // ── Modo simples: não verifica painéis pendentes ──────────────────────────
+    if (wo.qc_required) {
+      // Simples com conferência → waiting_qc (admin confere com um clique)
+      await supabase.from('work_orders').update({
+        status: 'waiting_qc',
+        finished_at: now,
+        updated_at: now,
+      }).eq('id', workOrderId)
 
-  if (qc) {
-    const qcItems = QC_CHECKS.map((c, i) => ({
-      quality_check_id: qc.id,
-      check_key: c.key,
-      result: 'pending',
-      sort_order: i,
-    }))
-    await supabase.from('quality_check_items').insert(qcItems)
+      // quality_checks sem itens (quality_check_items vazio)
+      await supabase.from('quality_checks').insert({
+        work_order_id: workOrderId,
+        status: 'pending',
+      })
+
+      await logEvent(supabase, workOrderId, 'qc_submitted', user.id, {
+        mode: 'simple', qc_required: true, finished_at: now,
+      })
+    } else {
+      // Simples sem conferência → completed diretamente
+      await supabase.from('work_orders').update({
+        status: 'completed',
+        finished_at: now,
+        updated_at: now,
+      }).eq('id', workOrderId)
+
+      await logEvent(supabase, workOrderId, 'qc_approved', user.id, {
+        mode: 'simple_no_qc', finished_at: now,
+      })
+    }
+  } else {
+    // ── Modo detalhado: comportamento original ────────────────────────────────
+    const { data: items } = await supabase
+      .from('work_order_items')
+      .select('status')
+      .eq('work_order_id', workOrderId)
+    const pending = (items ?? []).filter(i => i.status === 'pending').length
+    if (pending > 0) {
+      return { error: `${pending} painel(is) ainda pendente(s). Conclua ou marque como issue antes de finalizar.` }
+    }
+
+    await supabase.from('work_orders').update({
+      status: 'waiting_qc',
+      finished_at: now,
+      updated_at: now,
+    }).eq('id', workOrderId)
+
+    // QC com checklist completo de 10 itens
+    const { data: qc } = await supabase.from('quality_checks').insert({
+      work_order_id: workOrderId,
+      status: 'pending',
+    }).select('id').single()
+
+    if (qc) {
+      const qcItems = QC_CHECKS.map((c, i) => ({
+        quality_check_id: qc.id,
+        check_key: c.key,
+        result: 'pending',
+        sort_order: i,
+      }))
+      await supabase.from('quality_check_items').insert(qcItems)
+    }
+
+    await logEvent(supabase, workOrderId, 'qc_submitted', user.id, {
+      mode: 'detailed', finished_at: now,
+    })
   }
-
-  await logEvent(supabase, workOrderId, 'qc_submitted', user.id, { finished_at: now })
 
   revalidatePath(`/work-orders/${workOrderId}`)
   revalidatePath(`/cases/${wo.case_id}`)
   return { error: null }
 }
 
+// ─── approveSimpleQC ─────────────────────────────────────────────────────────
+// Conferência de um clique para modo simples.
+// A RPC cuida da auth, do lock, do registro em quality_checks e do qc_approved_at.
+
+export async function approveSimpleQC(workOrderId: string): Promise<{ error: string | null }> {
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+
+  const { error } = await supabase.rpc('aprovar_qc_simples', {
+    p_work_order_id: workOrderId,
+  })
+  if (error) return { error: error.message }
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+  return { error: null }
+}
+
+// ─── rejectSimpleQC ───────────────────────────────────────────────────────────
+// Devolução com motivo para modo simples.
+// A RPC exige motivo não vazio, registra em quality_checks e volta para in_progress.
+
+export async function rejectSimpleQC(
+  workOrderId: string,
+  motivo: string
+): Promise<{ error: string | null }> {
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+
+  if (!motivo.trim()) return { error: 'Motivo da devolução é obrigatório' }
+
+  const { error } = await supabase.rpc('devolver_qc_simples', {
+    p_work_order_id: workOrderId,
+    p_motivo: motivo,
+  })
+  if (error) return { error: error.message }
+
+  revalidatePath(`/work-orders/${workOrderId}`)
+  return { error: null }
+}
+
 // ─── submitQC ─────────────────────────────────────────────────────────────────
+// QC completo (modo detalhado). Inalterado.
 
 export async function submitQC(
   workOrderId: string,
@@ -532,20 +787,34 @@ export async function returnToRepair(workOrderId: string): Promise<{ error: stri
 }
 
 // ─── markReadyToInvoice ───────────────────────────────────────────────────────
+// Se qc_required=false, a conferência é pulada (modo simples sem QC).
+// Se qc_required=true,  exige qc_approved_at (ambos os modos com conferência).
 
 export async function markReadyToInvoice(workOrderId: string): Promise<{ error: string | null }> {
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
-  const { data: wo } = await supabase.from('work_orders').select('status, qc_approved_at, case_id').eq('id', workOrderId).single()
+  const { data: wo } = await supabase
+    .from('work_orders')
+    .select('status, qc_approved_at, qc_required, case_id')
+    .eq('id', workOrderId)
+    .single()
   if (!wo) return { error: 'OS não encontrada' }
   if (wo.status !== 'completed') return { error: 'Somente OS concluída pode ser marcada para faturar' }
-  if (!wo.qc_approved_at) return { error: 'QC não foi aprovado. Não é possível faturar sem QC aprovado.' }
+
+  // Exigir QC aprovado apenas quando configurado
+  if (wo.qc_required && !wo.qc_approved_at) {
+    return { error: 'Conferência não aprovada. Não é possível faturar sem conferência.' }
+  }
 
   const now = new Date().toISOString()
-  await supabase.from('work_orders').update({ status: 'ready_to_invoice', ready_to_invoice_at: now, updated_at: now }).eq('id', workOrderId)
-  await logEvent(supabase, workOrderId, 'ready_to_invoice', user.id, {})
+  await supabase.from('work_orders').update({
+    status: 'ready_to_invoice',
+    ready_to_invoice_at: now,
+    updated_at: now,
+  }).eq('id', workOrderId)
+  await logEvent(supabase, workOrderId, 'ready_to_invoice', user.id, { qc_required: wo.qc_required })
 
   revalidatePath(`/work-orders/${workOrderId}`)
   revalidatePath(`/cases/${wo.case_id}`)
@@ -579,4 +848,3 @@ export async function addTechnician(
   revalidatePath(`/work-orders/${workOrderId}`)
   return { error: null }
 }
-

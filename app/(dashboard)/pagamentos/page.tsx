@@ -2,7 +2,8 @@ import { redirect } from 'next/navigation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import AppShell from '@/components/AppShell'
-import { getAllPaymentSummaries } from '@/app/api/payments/actions'
+import { getAllPaymentSummaries, listarWorkOrdersParaFaturar } from '@/app/api/payments/actions'
+import WorkOrdersFaturarShell from '@/components/pagamentos/WorkOrdersFaturarShell'
 
 const STATUS_LABEL: Record<string, string> = {
   pending: '🔴 Aguardando',
@@ -22,7 +23,10 @@ export default async function PagamentosPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const summaries = await getAllPaymentSummaries()
+  const [summaries, { data: workOrdersFila }] = await Promise.all([
+    getAllPaymentSummaries(),
+    listarWorkOrdersParaFaturar(),
+  ])
 
   const fmt = (n: number) => '¥' + n.toLocaleString('ja-JP')
 
@@ -102,6 +106,8 @@ export default async function PagamentosPage() {
           </Link>
         ))}
       </div>
+      {/* Fila de OS para faturar (modo simples) */}
+      <WorkOrdersFaturarShell workOrders={workOrdersFila ?? []} />
     </AppShell>
   )
 }

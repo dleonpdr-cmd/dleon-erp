@@ -2,7 +2,7 @@
 
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import type { OperationStatus, BudgetTypeDefault, MemberRole, Operation, OperationMember } from './constants'
+import type { OperationStatus, BudgetTypeDefault, MemberRole, Operation, OperationMember, TrackingMode } from './constants'
 
 // ─── Listar operações ─────────────────────────────────────────────────────────
 
@@ -64,6 +64,8 @@ export async function createOperation(payload: {
   customer_id?: string
   status?: OperationStatus
   budget_type_default?: BudgetTypeDefault
+  tracking_mode?: TrackingMode
+  qc_required?: boolean
   target_vehicle_count?: number
   start_date?: string
   end_date?: string
@@ -80,6 +82,8 @@ export async function createOperation(payload: {
       customer_id: payload.customer_id || null,
       status: payload.status ?? 'draft',
       budget_type_default: payload.budget_type_default ?? 'individual',
+      tracking_mode: payload.tracking_mode ?? 'detailed',
+      qc_required: payload.qc_required ?? true,
       target_vehicle_count: payload.target_vehicle_count ?? null,
       start_date: payload.start_date || null,
       end_date: payload.end_date || null,
@@ -103,6 +107,8 @@ export async function updateOperation(
     customer_id: string | null
     status: OperationStatus
     budget_type_default: BudgetTypeDefault
+    tracking_mode: TrackingMode
+    qc_required: boolean
     target_vehicle_count: number | null
     start_date: string | null
     end_date: string | null

@@ -159,6 +159,103 @@ export async function cancelPayment(
   return { error: null }
 }
 
+// ─── listarWorkOrdersParaFaturar ──────────────────────────────────────────────
+// Retorna work_orders com status 'ready_to_invoice' e sem fatura vinculada.
+// Lidas diretamente de work_orders para incluir fatura_id (não presente na view).
+
+export type WorkOrderParaFaturar = {
+  id: string
+  wo_number: string
+  ready_to_invoice_at: string | null
+  qc_required: boolean
+  tracking_mode: string
+  case: {
+    case_number: string
+    total_amount: number
+    customer_id: string
+    customer_name: string
+    vehicle_make: string
+    vehicle_model: string
+    vehicle_plate: string
+  }
+}
+
+export async function listarWorkOrdersParaFaturar(): Promise<{
+  data: WorkOrderParaFaturar[]
+  error: string | null
+}> {
+  const supabase = await createSupabaseServerClient()
+
+  const { data, error } = await supabase
+    .from('work_orders')
+    .select(`
+      id, wo_number, ready_to_invoice_at, qc_required, tracking_mode,
+      cases!inner(
+        case_number, total_amount, customer_id,
+        customers!inner(name),
+        vehicles!inner(make, model, plate)
+      )
+    `)
+    .eq('status', 'ready_to_invoice')
+    .is('fatura_id', null)
+    .order('ready_to_invoice_at')
+
+  if (error) return { data: [], error: error.message }
+
+  const mapped = (data ?? []).map((wo: any) => ({
+    id:                  wo.id,
+    wo_number:           wo.wo_number,
+    ready_to_invoice_at: wo.ready_to_invoice_at,
+    qc_required:         wo.qc_required,
+    tracking_mode:       wo.tracking_mode,
+    case: {
+      case_number:   wo.cases.case_number,
+      total_amount:  Number(wo.cases.total_amount),
+      customer_id:   wo.cases.customer_id,
+      customer_name: wo.cases.customers?.name ?? '—',
+      vehicle_make:  wo.cases.vehicles?.make ?? '',
+      vehicle_model: wo.cases.vehicles?.model ?? '',
+      vehicle_plate: wo.cases.vehicles?.plate ?? '',
+    },
+  }))
+
+  return { data: mapped, error: null }
+}
+
+// ─── criarFaturaWorkOrders ────────────────────────────────────────────────────
+// Chama a RPC faturar_work_orders (atômica, à prova de concorrência).
+// Validações de negócio (perfil, lista vazia, duplicatas, cliente) são feitas
+// na RPC. Aqui apenas passamos os parâmetros e tratamos o retorno.
+
+export async function criarFaturaWorkOrders(params: {
+  workOrderIds: string[]
+  customerId: string
+  valorTotal: number
+  dataVencimento: string
+  observacoes?: string
+}): Promise<{ faturaId: string | null; error: string | null }> {
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { faturaId: null, error: 'Não autenticado' }
+
+  if (!params.workOrderIds.length) return { faturaId: null, error: 'Nenhuma OS selecionada' }
+  if (params.valorTotal <= 0)      return { faturaId: null, error: 'Valor deve ser maior que zero' }
+
+  const { data, error } = await supabase.rpc('faturar_work_orders', {
+    p_work_order_ids:  params.workOrderIds,
+    p_customer_id:     params.customerId,
+    p_valor_total:     params.valorTotal,
+    p_data_vencimento: params.dataVencimento,
+    p_observacoes:     params.observacoes ?? null,
+  })
+
+  if (error) return { faturaId: null, error: error.message }
+
+  revalidatePath('/pagamentos')
+  revalidatePath('/work-orders')
+  return { faturaId: data as string, error: null }
+}
+
 // ─── getAllPaymentSummaries (for /pagamentos overview) ────────────────────────
 
 export async function getAllPaymentSummaries() {

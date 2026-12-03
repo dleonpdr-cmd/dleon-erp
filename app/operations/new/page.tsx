@@ -28,6 +28,8 @@ export default function NewOperationPage() {
     customer_id: '',
     status: 'active',
     budget_type_default: 'individual',
+    tracking_mode: 'detailed',
+    qc_required: true,
     target_vehicle_count: '',
     start_date: '',
     end_date: '',
@@ -53,6 +55,8 @@ export default function NewOperationPage() {
       customer_id: form.customer_id || undefined,
       status: form.status as any,
       budget_type_default: form.budget_type_default as any,
+      tracking_mode: form.tracking_mode as any,
+      qc_required: form.qc_required,
       target_vehicle_count: form.target_vehicle_count ? Number(form.target_vehicle_count) : undefined,
       start_date: form.start_date || undefined,
       end_date: form.end_date || undefined,
@@ -142,7 +146,9 @@ export default function NewOperationPage() {
         {/* Configurações */}
         <div style={card}>
           <div style={sectionTitle}>CONFIGURAÇÕES</div>
-          <div>
+
+          {/* Orçamento padrão */}
+          <div style={{ marginBottom: '18px' }}>
             <label style={label}>Tipo de orçamento padrão</label>
             <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
               {[
@@ -157,6 +163,58 @@ export default function NewOperationPage() {
                     flex: 1, padding: '12px', borderRadius: '8px', cursor: 'pointer',
                     border: form.budget_type_default === opt.value ? '2px solid #FF6B00' : '1px solid #2A2A2A',
                     background: form.budget_type_default === opt.value ? 'rgba(255,107,0,0.08)' : '#1A1A1A',
+                    textAlign: 'left', color: '#F0EEE9',
+                  }}
+                >
+                  <div style={{ fontSize: '13px', fontWeight: '600', marginBottom: '4px' }}>{opt.label}</div>
+                  <div style={{ fontSize: '11px', color: '#555' }}>{opt.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Modo de acompanhamento */}
+          <div style={{ marginBottom: '14px' }}>
+            <label style={label}>Modo de acompanhamento da OS</label>
+            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+              {[
+                { value: 'detailed', label: 'Detalhado', desc: 'Técnico marca cada painel · QC com 10 itens' },
+                { value: 'simple',   label: 'Simples',   desc: 'Iniciar e finalizar · conferência de um clique' },
+              ].map(opt => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => set('tracking_mode', opt.value)}
+                  style={{
+                    flex: 1, padding: '12px', borderRadius: '8px', cursor: 'pointer',
+                    border: form.tracking_mode === opt.value ? '2px solid #7F77DD' : '1px solid #2A2A2A',
+                    background: form.tracking_mode === opt.value ? 'rgba(127,119,221,0.08)' : '#1A1A1A',
+                    textAlign: 'left', color: '#F0EEE9',
+                  }}
+                >
+                  <div style={{ fontSize: '13px', fontWeight: '600', marginBottom: '4px' }}>{opt.label}</div>
+                  <div style={{ fontSize: '11px', color: '#555' }}>{opt.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Conferência obrigatória */}
+          <div>
+            <label style={label}>Conferência final</label>
+            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+              {[
+                { value: true,  label: 'Obrigatória', desc: 'Admin confere antes de liberar para faturar' },
+                { value: false, label: 'Dispensada',  desc: 'OS vai direto para faturamento após finalização' },
+              ].map(opt => (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  onClick={() => setForm(f => ({ ...f, qc_required: opt.value }))}
+                  style={{
+                    flex: 1, padding: '12px', borderRadius: '8px', cursor: 'pointer',
+                    border: form.qc_required === opt.value ? '2px solid #1D9E75' : '1px solid #2A2A2A',
+                    background: form.qc_required === opt.value ? 'rgba(29,158,117,0.08)' : '#1A1A1A',
                     textAlign: 'left', color: '#F0EEE9',
                   }}
                 >

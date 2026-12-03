@@ -2,11 +2,13 @@ import { redirect } from 'next/navigation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { resolveCurrentTechnician, getMyOperations } from '@/app/api/roles/actions'
 import { getOperationQueue, getOperationStepCounts } from '@/app/api/workflow/actions'
+import { getSimpleWOQueue } from '@/app/api/work-orders/actions'
 import MobileSetup from '@/components/mobile/MobileSetup'
 import MobileHomePDR from '@/components/mobile/MobileHomePDR'
 import MobileHomeInspector from '@/components/mobile/MobileHomeInspector'
 import MobileHomeAssembler from '@/components/mobile/MobileHomeAssembler'
 import MobileHomeSupervisor from '@/components/mobile/MobileHomeSupervisor'
+import MobileHomeSimples from '@/components/mobile/MobileHomeSimples'
 
 export default async function MobilePage() {
   const supabase = await createSupabaseServerClient()
@@ -27,7 +29,20 @@ export default async function MobilePage() {
     )
   }
 
-  // Com contexto → carregar fila da operação
+  // Com contexto → verificar modo da operação
+  const { data: opData } = await supabase
+    .from('operations')
+    .select('tracking_mode')
+    .eq('id', ctx.operationId)
+    .single()
+
+  // Modo simples: mostrar fila de WOs em vez do workflow por etapas
+  if (opData?.tracking_mode === 'simple') {
+    const woQueue = await getSimpleWOQueue(ctx.operationId)
+    return <MobileHomeSimples ctx={ctx} queue={woQueue} />
+  }
+
+  // Com contexto → carregar fila da operação (modo detalhado)
   const queue = await getOperationQueue(ctx.operationId)
 
   // Filtrar por função ativa

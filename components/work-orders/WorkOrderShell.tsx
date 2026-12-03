@@ -11,6 +11,8 @@ import {
   updateItemStatus,
   submitQC,
   addTechnician,
+  approveSimpleQC,
+  rejectSimpleQC,
 } from '@/app/api/work-orders/actions'
 import {
   WO_STATUS_LABEL, WO_STATUS_COLOR,
@@ -60,6 +62,9 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
   const [qcRejReason, setQcRejReason]   = useState('')
   const [addTechModal, setAddTechModal] = useState(false)
   const [selectedTech, setSelectedTech] = useState('')
+  // Simple QC
+  const [simpleQcRejectModal, setSimpleQcRejectModal] = useState(false)
+  const [simpleQcMotivo, setSimpleQcMotivo] = useState('')
 
   const nextAction = getNextAction(wo)
   const activePause = wo.pauses.find(p => !p.ended_at)
@@ -139,7 +144,37 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
     act(async () => {
       const r = await finishRepair(wo.id)
       if (r.error) flash('Erro: ' + r.error)
-      else { setWo(prev => ({ ...prev, status: 'waiting_qc', finished_at: new Date().toISOString() })); flash('Aguardando QC.') }
+      else {
+        const isSimpleNoQc = wo.tracking_mode === 'simple' && !wo.qc_required
+        const nextStatus = isSimpleNoQc ? 'completed' : 'waiting_qc'
+        setWo(prev => ({ ...prev, status: nextStatus as any, finished_at: new Date().toISOString() }))
+        flash(isSimpleNoQc ? 'OS concluída!' : 'Aguardando conferência.')
+      }
+    })
+  }
+
+  function handleApproveSimpleQC() {
+    act(async () => {
+      const r = await approveSimpleQC(wo.id)
+      if (r.error) flash('Erro: ' + r.error)
+      else {
+        setWo(prev => ({ ...prev, status: 'completed', qc_approved_at: new Date().toISOString() }))
+        flash('Conferência aprovada!')
+      }
+    })
+  }
+
+  function handleRejectSimpleQC() {
+    if (!simpleQcMotivo.trim()) { flash('Informe o motivo da devolução.'); return }
+    act(async () => {
+      const r = await rejectSimpleQC(wo.id, simpleQcMotivo)
+      if (r.error) flash('Erro: ' + r.error)
+      else {
+        setWo(prev => ({ ...prev, status: 'in_progress', finished_at: null }))
+        setSimpleQcRejectModal(false)
+        setSimpleQcMotivo('')
+        flash('OS devolvida para o técnico.')
+      }
     })
   }
 
@@ -213,10 +248,19 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       )}
 
       {/* Próxima ação */}
-      {!['cancelled', 'ready_to_invoice'].includes(wo.status) && (
-        <div style={{ ...card, background: '#0D1A14', border: '1px solid #1D9E7544', marginBottom: '16px' }}>
-          <div style={{ fontSize: '10px', color: '#1D9E75', marginBottom: '4px' }}>PRÓXIMA AÇÃO</div>
-          <div style={{ fontSize: '14px', fontWeight: '500', color: '#1D9E75' }}>{nextAction.label}</div>
+      {!['cancelled', 'ready_to_invoice', 'invoiced'].includes(wo.status) && (
+        <div style={{ ...card, background: '#0D1A14', border: '1px solid #1D9E7544', marginBottom: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div>
+            <div style={{ fontSize: '10px', color: '#1D9E75', marginBottom: '4px' }}>PRÓXIMA AÇÃO</div>
+            <div style={{ fontSize: '14px', fontWeight: '500', color: '#1D9E75' }}>
+              {wo.status === 'waiting_qc' && wo.tracking_mode === 'simple'
+                ? 'Conferir ou devolver ao técnico'
+                : nextAction.label}
+            </div>
+          </div>
+          <span style={{ fontSize: '10px', padding: '3px 10px', borderRadius: '8px', background: wo.tracking_mode === 'simple' ? 'rgba(127,119,221,0.15)' : 'rgba(85,85,85,0.3)', color: wo.tracking_mode === 'simple' ? '#7F77DD' : '#888', border: `1px solid ${wo.tracking_mode === 'simple' ? '#7F77DD44' : '#3A3A3A'}`, whiteSpace: 'nowrap' }}>
+            {wo.tracking_mode === 'simple' ? 'Modo Simples' : 'Modo Detalhado'}
+          </span>
         </div>
       )}
 
@@ -248,7 +292,11 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
         {wo.status === 'paused' && (
           <button onClick={handleResume} disabled={pending} style={btn('#FF6B00')}>▶ Retomar reparo</button>
         )}
-        {wo.status === 'waiting_qc' && !qcMode && wo.quality_check && (
+        {wo.status === 'waiting_qc' && wo.tracking_mode === 'simple' && (<>
+          <button onClick={handleApproveSimpleQC} disabled={pending} style={btn('#1D9E75')}>✓ Conferido</button>
+          <button onClick={() => setSimpleQcRejectModal(true)} disabled={pending} style={btn('#E24B4A')}>↩ Devolver</button>
+        </>)}
+        {wo.status === 'waiting_qc' && wo.tracking_mode !== 'simple' && !qcMode && wo.quality_check && (
           <button onClick={() => setQcMode(true)} style={btn('#7F77DD')}>🔍 Iniciar QC</button>
         )}
         {wo.status === 'qc_rejected' && (
@@ -384,6 +432,29 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
             <button onClick={() => setQcMode(false)} style={btn('#2A2A2A', '#888')}>Cancelar</button>
             <button onClick={() => handleSubmitQC(false)} disabled={pending || !qcRejReason} style={btn('#E24B4A')}>✗ Reprovar QC</button>
             <button onClick={() => handleSubmitQC(true)} disabled={pending} style={btn('#1D9E75')}>✓ Aprovar QC</button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal devolução QC simples */}
+      {simpleQcRejectModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+          <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '24px', width: '380px' }}>
+            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '6px' }}>Devolver para reparo</h3>
+            <p style={{ fontSize: '12px', color: '#888', marginBottom: '16px' }}>O técnico receberá a OS de volta com seu motivo.</p>
+            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Motivo da devolução *</label>
+            <textarea
+              value={simpleQcMotivo}
+              onChange={e => setSimpleQcMotivo(e.target.value)}
+              placeholder="Descreva o que precisa ser corrigido..."
+              rows={3}
+              style={{ ...input, height: 'auto', padding: '8px 10px', width: '100%', resize: 'vertical', marginBottom: '16px', boxSizing: 'border-box' }}
+              autoFocus
+            />
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button onClick={() => { setSimpleQcRejectModal(false); setSimpleQcMotivo('') }} style={btn('#2A2A2A', '#888')}>Cancelar</button>
+              <button onClick={handleRejectSimpleQC} disabled={pending || !simpleQcMotivo.trim()} style={{ ...btn('#E24B4A'), flex: 1 }}>↩ Confirmar devolução</button>
+            </div>
           </div>
         </div>
       )}

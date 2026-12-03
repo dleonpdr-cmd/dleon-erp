@@ -2,10 +2,11 @@ export const WO_STATUS_LABEL: Record<string, string> = {
   waiting:          'Aguardando início',
   in_progress:      'Em reparo',
   paused:           'Pausado',
-  waiting_qc:       'Aguardando QC',
+  waiting_qc:       'Aguardando conferência',
   qc_rejected:      'Reprovado no QC',
   completed:        'Concluído',
   ready_to_invoice: 'Pronto para faturar',
+  invoiced:         'Faturado',
   cancelled:        'Cancelado',
 }
 
@@ -17,6 +18,7 @@ export const WO_STATUS_COLOR: Record<string, string> = {
   qc_rejected:      '#E24B4A',
   completed:        '#1D9E75',
   ready_to_invoice: '#1D9E75',
+  invoiced:         '#378ADD',
   cancelled:        '#333',
 }
 
@@ -70,11 +72,14 @@ export function formatWorkedTime(minutes: number): string {
 
 export function getNextAction(wo: {
   status: string
+  tracking_mode?: string
   items: { status: string }[]
   pauses: { ended_at: string | null }[]
 }): { label: string; action: string } {
-  const pendingPanels = wo.items.filter(i => i.status === 'pending').length
-  const issuePanels   = wo.items.filter(i => i.status === 'issue').length
+  // No modo simples não há checklist de painéis — vai direto para Finalizar
+  const isSimple = wo.tracking_mode === 'simple'
+  const pendingPanels = isSimple ? 0 : wo.items.filter(i => i.status === 'pending').length
+  const issuePanels   = isSimple ? 0 : wo.items.filter(i => i.status === 'issue').length
 
   switch (wo.status) {
     case 'waiting':
@@ -86,7 +91,7 @@ export function getNextAction(wo: {
         return { label: `Concluir ${pendingPanels} painel(is) restante(s)`, action: 'panels' }
       return { label: 'Finalizar reparo', action: 'finish' }
     case 'waiting_qc':
-      return { label: 'Aguardando revisão de QC', action: 'qc' }
+      return { label: isSimple ? 'Conferir ou devolver ao técnico' : 'Aguardando revisão de QC', action: 'qc' }
     case 'qc_rejected':
       return { label: issuePanels > 0 ? `Corrigir ${issuePanels} painel(is)` : 'Retornar para reparo', action: 'return' }
     case 'completed':

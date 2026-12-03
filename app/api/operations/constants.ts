@@ -4,11 +4,15 @@ export type OperationStatus = 'draft' | 'active' | 'paused' | 'completed' | 'can
 export type BudgetTypeDefault = 'individual' | 'batch'
 export type MemberRole = 'pdr_tech' | 'inspector' | 'assembler' | 'supervisor' | 'financial' | 'admin'
 
+export type TrackingMode = 'detailed' | 'simple'
+
 export type Operation = {
   id: string
   name: string
   status: OperationStatus
   budget_type_default: BudgetTypeDefault
+  tracking_mode: TrackingMode
+  qc_required: boolean
   workflow_template_id: string | null
   start_date: string | null
   end_date: string | null
