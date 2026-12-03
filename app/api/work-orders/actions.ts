@@ -4,6 +4,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import { QC_CHECKS } from './constants'
+import { getUsuarioPerfil } from '@/lib/auth'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -671,6 +672,12 @@ export async function approveSimpleQC(workOrderId: string): Promise<{ error: str
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
 
+  // Guard de perfil (camada servidor) — a RPC também verifica no banco
+  const { perfil, ativo } = await getUsuarioPerfil()
+  if (!ativo || perfil !== 'admin') {
+    return { error: 'Acesso negado: somente administradores podem conferir OS' }
+  }
+
   const { error } = await supabase.rpc('aprovar_qc_simples', {
     p_work_order_id: workOrderId,
   })
@@ -691,6 +698,12 @@ export async function rejectSimpleQC(
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
+
+  // Guard de perfil (camada servidor) — a RPC também verifica no banco
+  const { perfil, ativo } = await getUsuarioPerfil()
+  if (!ativo || perfil !== 'admin') {
+    return { error: 'Acesso negado: somente administradores podem devolver OS para reparo' }
+  }
 
   if (!motivo.trim()) return { error: 'Motivo da devolução é obrigatório' }
 
