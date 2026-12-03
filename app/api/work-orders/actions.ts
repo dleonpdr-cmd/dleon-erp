@@ -364,6 +364,29 @@ export type SimpleWOQueueItem = {
 
 export async function getSimpleWOQueue(operationId: string): Promise<SimpleWOQueueItem[]> {
   const supabase = await createSupabaseServerClient()
+
+  // ── Guard: técnico autenticado com vínculo ativo nesta operação ────────────
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return []
+
+  const { data: tech } = await supabase
+    .from('technicians')
+    .select('id')
+    .eq('user_id', user.id)
+    .eq('active', true)
+    .maybeSingle()
+  if (!tech) return []
+
+  const { data: member } = await supabase
+    .from('operation_members')
+    .select('technician_id')
+    .eq('technician_id', tech.id)
+    .eq('operation_id', operationId)
+    .is('left_at', null)
+    .maybeSingle()
+  if (!member) return []
+  // ── /Guard ──────────────────────────────────────────────────────────────────
+
   const { data } = await supabase
     .from('work_orders')
     .select(`
