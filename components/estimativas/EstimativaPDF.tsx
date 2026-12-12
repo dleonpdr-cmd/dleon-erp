@@ -1,3 +1,4 @@
+import { estimateCopy } from '@/lib/estimate-language'
 import {
   Document, Page, View, Text, StyleSheet,
 } from '@react-pdf/renderer'
@@ -60,10 +61,10 @@ const s = StyleSheet.create({
   notesBox: { border: `1px solid ${BORD}`, padding: '6px 10px', fontSize: 8, lineHeight: 1.8, color: '#333' },
 })
 
-const fmt = (n: number) => '¥' + n.toLocaleString('ja-JP')
 
 type DocItem = {
   section: string
+  part_id?: string
   part_label?: string
   description?: string
   dent_count: number
@@ -92,17 +93,16 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
   const taxAmt   = Math.round(subtotal * 0.1)
   const total    = subtotal + taxAmt
 
-  const today  = new Date()
-  const wareki = `令和${today.getFullYear() - 2018}年${today.getMonth() + 1}月${today.getDate()}日`
+  const { t, money: fmt, date, customer: customerName, part, subject: formatSubject, conditions: formatConditions } = estimateCopy(doc.document_language)
 
   const vehicleRows = [
-    { label: '車名',    value: vehicle ? `${vehicle.make ?? ''} ${vehicle.model ?? ''}`.trim() : '—' },
-    { label: '型式',    value: meta.vehicle_model_code || '—' },
-    { label: '登録番号', value: vehicle?.plate || '—' },
-    { label: '車台番号', value: meta.vehicle_vin || '—' },
-    { label: '初度登録', value: meta.vehicle_first_reg || (vehicle?.year ? `${vehicle.year}年` : '—') },
-    { label: '走行距離', value: meta.vehicle_km && !isNaN(Number(meta.vehicle_km)) ? `${Number(meta.vehicle_km).toLocaleString('ja-JP')}km` : '—' },
-    { label: '事故内容', value: meta.vehicle_accident || doc.subject || '—' },
+    { label: t('model'),    value: vehicle ? `${vehicle.make ?? ''} ${vehicle.model ?? ''}`.trim() : '—' },
+    { label: t('modelCode'),    value: meta.vehicle_model_code || '—' },
+    { label: t('plate'), value: vehicle?.plate || '—' },
+    { label: t('vin'), value: meta.vehicle_vin || '—' },
+    { label: t('firstRegistration'), value: meta.vehicle_first_reg || (vehicle?.year ? `${vehicle.year}` : '—') },
+    { label: t('mileage'), value: meta.vehicle_km && !isNaN(Number(meta.vehicle_km)) ? `${Number(meta.vehicle_km).toLocaleString('ja-JP')}km` : '—' },
+    { label: t('damage'), value: meta.vehicle_accident || formatSubject(doc.subject) },
   ]
 
   return (
@@ -112,31 +112,31 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
         {/* Header */}
         <View style={[s.row, { justifyContent: 'space-between', marginBottom: 14 }]}>
           <View>
-            <Text style={s.title}>御　見　積　書</Text>
+            <Text style={s.title}>{t('title')}</Text>
             <View style={s.titleUnder} />
           </View>
           <View>
-            <Text style={s.metaText}>見積番号: {doc.doc_number}</Text>
-            <Text style={s.metaText}>発行日: {wareki}</Text>
+            <Text style={s.metaText}>{t('number')}: {doc.doc_number}</Text>
+            <Text style={s.metaText}>{t('date')}: {date(doc.issued_at)}</Text>
           </View>
         </View>
 
         {/* Customer */}
         <View style={{ marginBottom: 10 }}>
-          <Text style={s.customerName}>{customer?.name ?? '—'}　様</Text>
-          <Text style={s.subjectText}>件名：{doc.subject || '—'}</Text>
-          <Text style={s.openingText}>平素は格別のご高配を賜り、厚く御礼申し上げます。下記の通り御見積り申し上げます。</Text>
+          <Text style={s.customerName}>{customerName(customer?.name)}</Text>
+          <Text style={s.subjectText}>{t('subject')}: {formatSubject(doc.subject)}</Text>
+          <Text style={s.openingText}>{t('opening')}</Text>
         </View>
 
         {/* Total box */}
         <View style={s.totalBox}>
-          <View style={s.totalLabel}><Text>御見積金額（税込）</Text></View>
+          <View style={s.totalLabel}><Text>{t('estimateTotal')}</Text></View>
           <View style={s.totalValue}><Text style={s.totalNumber}>{fmt(total)}</Text></View>
         </View>
-        <Text style={s.condText}>{doc.conditions}</Text>
+        <Text style={s.condText}>{formatConditions(doc.conditions)}</Text>
 
         {/* Vehicle */}
-        <Text style={s.secHead}>■ 御見積車両</Text>
+        <Text style={s.secHead}>■ {t('vehicle')}</Text>
         <View style={[s.table, { border: `1px solid ${BORD}` }]}>
           {vehicleRows.map(r => (
             <View key={r.label} style={[s.row, { borderBottom: `1px solid ${BORD}` }]}>
@@ -149,24 +149,24 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
         {/* PDR */}
         {pdr.length > 0 && (
           <View style={s.table}>
-            <Text style={s.secHead}>■ ① デントリペア（PDR）作業工賞</Text>
+            <Text style={s.secHead}>■ {t('pdr')}</Text>
             <View style={[s.thRow, { border: `1px solid ${NAVY}` }]}>
-              <Text style={[s.th, { flex: 2 }]}>部位</Text>
-              <Text style={[s.th, { width: 50, textAlign: 'right' }]}>凹み数</Text>
-              <Text style={[s.th, { width: 80, textAlign: 'right' }]}>金額（税抜）</Text>
-              <Text style={[s.th, { width: 80, textAlign: 'right', borderRight: 0 }]}>金額（税込）</Text>
+              <Text style={[s.th, { flex: 2 }]}>{t('part')}</Text>
+              <Text style={[s.th, { width: 50, textAlign: 'right' }]}>{t('dents')}</Text>
+              <Text style={[s.th, { width: 80, textAlign: 'right' }]}>{t('exclTax')}</Text>
+              <Text style={[s.th, { width: 80, textAlign: 'right', borderRight: 0 }]}>{t('inclTax')}</Text>
             </View>
             {pdr.map((it, i) => (
               <View key={i} style={[s.tdRow, { border: `1px solid ${BORD}`, borderTop: 0 }]}>
-                <Text style={[s.td, { flex: 2 }]}>{it.part_label || it.description || '—'}</Text>
-                <Text style={[s.td, { width: 50, textAlign: 'right' }]}>{it.dent_count}発</Text>
+                <Text style={[s.td, { flex: 2 }]}>{part(it)}</Text>
+                <Text style={[s.td, { width: 50, textAlign: 'right' }]}>{it.dent_count}{t('dentSuffix')}</Text>
                 <Text style={[s.td, { width: 80, textAlign: 'right' }]}>{fmt(it.subtotal)}</Text>
                 <Text style={[s.td, { width: 80, textAlign: 'right', borderRight: 0 }]}>{fmt(Math.round(it.subtotal * 1.1))}</Text>
               </View>
             ))}
             <View style={[s.tdRow, { border: `1px solid ${BORD}`, borderTop: 0 }]}>
-              <Text style={[s.tdBold, { flex: 2 }]}>PDR作業工賞 小計</Text>
-              <Text style={[s.tdBold, { width: 50, textAlign: 'right' }]}>{pdrDents}発</Text>
+              <Text style={[s.tdBold, { flex: 2 }]}>{t('pdrSubtotal')}</Text>
+              <Text style={[s.tdBold, { width: 50, textAlign: 'right' }]}>{pdrDents}{t('dentSuffix')}</Text>
               <Text style={[s.tdBold, { width: 80, textAlign: 'right' }]}>{fmt(pdrSub)}</Text>
               <Text style={[s.tdBold, { width: 80, textAlign: 'right', borderRight: 0 }]}>{fmt(Math.round(pdrSub * 1.1))}</Text>
             </View>
@@ -176,11 +176,11 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
         {/* Ancillary */}
         {anc.length > 0 && (
           <View style={s.table}>
-            <Text style={s.secHead}>■ ② 付帯費用</Text>
+            <Text style={s.secHead}>■ {t('ancillary')}</Text>
             <View style={[s.thRow, { border: `1px solid ${NAVY}` }]}>
-              <Text style={[s.th, { flex: 2 }]}>項目</Text>
-              <Text style={[s.th, { width: 90, textAlign: 'right' }]}>金額（税抜）</Text>
-              <Text style={[s.th, { width: 90, textAlign: 'right', borderRight: 0 }]}>金額（税込）</Text>
+              <Text style={[s.th, { flex: 2 }]}>{t('item')}</Text>
+              <Text style={[s.th, { width: 90, textAlign: 'right' }]}>{t('exclTax')}</Text>
+              <Text style={[s.th, { width: 90, textAlign: 'right', borderRight: 0 }]}>{t('inclTax')}</Text>
             </View>
             {anc.map((it, i) => (
               <View key={i} style={[s.tdRow, { border: `1px solid ${BORD}`, borderTop: 0 }]}>
@@ -190,7 +190,7 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
               </View>
             ))}
             <View style={[s.tdRow, { border: `1px solid ${BORD}`, borderTop: 0 }]}>
-              <Text style={[s.tdBold, { flex: 2 }]}>小計</Text>
+              <Text style={[s.tdBold, { flex: 2 }]}>{t('subtotal')}</Text>
               <Text style={[s.tdBold, { width: 90, textAlign: 'right' }]}>{fmt(ancSub)}</Text>
               <Text style={[s.tdBold, { width: 90, textAlign: 'right', borderRight: 0 }]}>{fmt(Math.round(ancSub * 1.1))}</Text>
             </View>
@@ -200,11 +200,11 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
         {/* Travel */}
         {trav.length > 0 && (
           <View style={s.table}>
-            <Text style={s.secHead}>■ ③ 遠方対応費</Text>
+            <Text style={s.secHead}>■ {t('travel')}</Text>
             <View style={[s.thRow, { border: `1px solid ${NAVY}` }]}>
-              <Text style={[s.th, { flex: 2 }]}>項目</Text>
-              <Text style={[s.th, { width: 90, textAlign: 'right' }]}>金額（税抜）</Text>
-              <Text style={[s.th, { width: 90, textAlign: 'right', borderRight: 0 }]}>金額（税込）</Text>
+              <Text style={[s.th, { flex: 2 }]}>{t('item')}</Text>
+              <Text style={[s.th, { width: 90, textAlign: 'right' }]}>{t('exclTax')}</Text>
+              <Text style={[s.th, { width: 90, textAlign: 'right', borderRight: 0 }]}>{t('inclTax')}</Text>
             </View>
             {trav.map((it, i) => (
               <View key={i} style={[s.tdRow, { border: `1px solid ${BORD}`, borderTop: 0 }]}>
@@ -214,7 +214,7 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
               </View>
             ))}
             <View style={[s.tdRow, { border: `1px solid ${BORD}`, borderTop: 0 }]}>
-              <Text style={[s.tdBold, { flex: 2 }]}>小計</Text>
+              <Text style={[s.tdBold, { flex: 2 }]}>{t('subtotal')}</Text>
               <Text style={[s.tdBold, { width: 90, textAlign: 'right' }]}>{fmt(travSub)}</Text>
               <Text style={[s.tdBold, { width: 90, textAlign: 'right', borderRight: 0 }]}>{fmt(Math.round(travSub * 1.1))}</Text>
             </View>
@@ -222,18 +222,18 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
         )}
 
         {/* Grand total */}
-        <Text style={s.secHead}>■ 御見積合計</Text>
+        <Text style={s.secHead}>■ {t('summary')}</Text>
         <View style={{ border: `1px solid ${BORD}`, marginBottom: 14 }}>
           <View style={s.totRow}>
-            <Text style={[s.totCell, { flex: 1 }]}>税抜合計</Text>
+            <Text style={[s.totCell, { flex: 1 }]}>{t('subtotalExclTax')}</Text>
             <Text style={[s.totCellR, { width: 100 }]}>{fmt(subtotal)}</Text>
           </View>
           <View style={s.totRow}>
-            <Text style={[s.totCell, { flex: 1 }]}>消費税（10%）</Text>
+            <Text style={[s.totCell, { flex: 1 }]}>{t('tax')}</Text>
             <Text style={[s.totCellR, { width: 100 }]}>{fmt(taxAmt)}</Text>
           </View>
           <View style={s.grandRow}>
-            <Text style={[s.grandCell, { flex: 1 }]}>合計（税込）</Text>
+            <Text style={[s.grandCell, { flex: 1 }]}>{t('total')}</Text>
             <Text style={[s.grandCellR, { width: 100 }]}>{fmt(total)}</Text>
           </View>
         </View>
@@ -241,21 +241,21 @@ export default function EstimativaPDF({ doc, items, customer, vehicle, meta }: P
         {/* Issuer */}
         <View wrap={false} style={[s.row, { justifyContent: 'space-between', marginBottom: 16 }]}>
           <View>
-            <Text style={s.issuerTitle}>【発行者】</Text>
+            <Text style={s.issuerTitle}>{t('issuer')}</Text>
             <Text style={s.issuerText}>D'LEON</Text>
-            <Text style={s.issuerText}>登録番号：T5810906411674</Text>
-            <Text style={s.issuerText}>担当者：BARROS LEON GABRIEL</Text>
-            <Text style={s.issuerText}>連絡先：080-1586-0585（LEON KAMILA）</Text>
+            <Text style={s.issuerText}>{t('taxNumber')}: T5810906411674</Text>
+            <Text style={s.issuerText}>{t('contactPerson')}: BARROS LEON GABRIEL</Text>
+            <Text style={s.issuerText}>{t('contact')}: 080-1586-0585 (LEON KAMILA)</Text>
           </View>
           <View style={s.sealBox}>
-            <Text style={s.sealText}>印</Text>
+            <Text style={s.sealText}>{t('seal')}</Text>
           </View>
         </View>
 
         {/* Notes */}
         {doc.notes ? (
           <View>
-            <Text style={s.notesTitle}>【備考】</Text>
+            <Text style={s.notesTitle}>{t('notes')}</Text>
             <View style={s.notesBox}>
               <Text>{doc.notes}</Text>
             </View>

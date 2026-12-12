@@ -1,7 +1,8 @@
 'use client'
 import { useState, useEffect, useRef, useCallback, useTransition } from 'react'
 import Link from 'next/link'
-import { salvarRascunhoAction, emitirEstimativaAction, enviarEmailAction, getDeliveryHistoryAction } from '@/app/api/estimativas/actions'
+import { salvarRascunhoAction, emitirEstimativaAction, enviarEmailAction, getDeliveryHistoryAction, setEstimateLanguageAction } from '@/app/api/estimativas/actions'
+import { estimateCopy, estimateLanguages, isEstimateLanguage, type EstimateLanguage } from '@/lib/estimate-language'
 import { setItemPrice } from '@/lib/estimativa-review'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -62,12 +63,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
   const taxAmt   = Math.round(subtotal * 0.1)
   const total    = subtotal + taxAmt
 
-  // Aceita null/undefined — exibe '—' quando preço ainda não foi definido
-  const fmt = (n: number | null | undefined) =>
-    n == null || isNaN(n as number) ? '—' : '¥' + n.toLocaleString('ja-JP')
-
-  const today  = new Date()
-  const wareki = `令和${today.getFullYear() - 2018}年${today.getMonth() + 1}月${today.getDate()}日`
+  const { t, money: fmt, date, customer: customerName, part, subject: formatSubject, conditions: formatConditions } = estimateCopy(doc.document_language)
 
   const TH: React.CSSProperties = {
     border: `1px solid ${NAVY}`, padding: '5px 8px',
@@ -79,13 +75,13 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
   const TDBR: React.CSSProperties = { ...TDR, fontWeight: '700' }
 
   const vehicleRows = [
-    { label: '車名',    value: vehicle ? `${vehicle.make ?? ''} ${vehicle.model ?? ''}`.trim() : '—' },
-    { label: '型式',    value: meta.vehicle_model_code || '—' },
-    { label: '登録番号', value: vehicle?.plate || '—' },
-    { label: '車台番号', value: meta.vehicle_vin || '—' },
-    { label: '初度登録', value: meta.vehicle_first_reg || (vehicle?.year ? `${vehicle.year}年` : '—') },
-    { label: '走行距離', value: meta.vehicle_km && !isNaN(Number(meta.vehicle_km)) ? `${Number(meta.vehicle_km).toLocaleString('ja-JP')}km` : '—' },
-    { label: '事故内容', value: meta.vehicle_accident || subject || '—' },
+    { label: t('model'),    value: vehicle ? `${vehicle.make ?? ''} ${vehicle.model ?? ''}`.trim() : '—' },
+    { label: t('modelCode'),    value: meta.vehicle_model_code || '—' },
+    { label: t('plate'), value: vehicle?.plate || '—' },
+    { label: t('vin'), value: meta.vehicle_vin || '—' },
+    { label: t('firstRegistration'), value: meta.vehicle_first_reg || (vehicle?.year ? `${vehicle.year}` : '—') },
+    { label: t('mileage'), value: meta.vehicle_km && !isNaN(Number(meta.vehicle_km)) ? `${Number(meta.vehicle_km).toLocaleString('ja-JP')}km` : '—' },
+    { label: t('damage'), value: meta.vehicle_accident || formatSubject(subject) },
   ]
 
   const SecHead = ({ num, title }: { num: string; title: string }) => (
@@ -98,9 +94,9 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
       <thead>
         <tr>
-          <th style={{ ...TH, textAlign: 'left', width: '60%' }}>{'項目'}</th>
-          <th style={{ ...TH, width: '20%', textAlign: 'right' }}>{'金額（税抜）'}</th>
-          <th style={{ ...TH, width: '20%', textAlign: 'right' }}>{'金額（税込）'}</th>
+          <th style={{ ...TH, textAlign: 'left', width: '60%' }}>{t('item')}</th>
+          <th style={{ ...TH, width: '20%', textAlign: 'right' }}>{t('exclTax')}</th>
+          <th style={{ ...TH, width: '20%', textAlign: 'right' }}>{t('inclTax')}</th>
         </tr>
       </thead>
       <tbody>
@@ -112,7 +108,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
           </tr>
         ))}
         <tr>
-          <td style={TDB}>{'小計'}</td>
+          <td style={TDB}>{t('subtotal')}</td>
           <td style={TDBR}>{fmt(sub)}</td>
           <td style={TDBR}>{fmt(Math.round(sub * 1.1))}</td>
         </tr>
@@ -123,6 +119,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
   return (
     <div
       id="a4-preview"
+      lang={isEstimateLanguage(doc.document_language) ? doc.document_language : 'ja'}
       style={{
         width: '794px', minHeight: '1123px', background: '#fff',
         padding: '48px 56px 64px',
@@ -134,44 +131,44 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px' }}>
         <div>
           <h1 style={{ fontSize: '30px', letterSpacing: '14px', color: NAVY, fontWeight: '700', margin: 0, lineHeight: 1 }}>
-            {'御 見 積 書'}
+            {t('title')}
           </h1>
           <div style={{ height: '2.5px', background: CYAN, marginTop: '8px', width: '230px' }} />
         </div>
         <div style={{ textAlign: 'right', fontSize: '9px', lineHeight: 2, color: '#444', marginTop: '4px' }}>
-          <div>{'見積番号'}: {doc.doc_number}</div>
-          <div>{'発行日'}: {wareki}</div>
+          <div>{t('number')}: {doc.doc_number}</div>
+          <div>{t('date')}: {date(doc.issued_at)}</div>
         </div>
       </div>
 
       {/* Customer */}
       <div style={{ marginBottom: '14px' }}>
         <div style={{ fontSize: '15px', fontWeight: '700', marginBottom: '5px' }}>
-          {customer?.name ?? '—'} {'様'}
+          {customerName(customer?.name)}
         </div>
-        <div style={{ fontSize: '9px', marginBottom: '3px' }}>{'件名：'}{subject || '—'}</div>
+        <div style={{ fontSize: '9px', marginBottom: '3px' }}>{t('subject')}: {formatSubject(subject)}</div>
         <div style={{ fontSize: '8px', color: '#555' }}>
-          {'平素は格別のご高配を赐り、厚く御礼申し上げます。下記の通り御見積り申し上げます。'}
+          {t('opening')}
         </div>
       </div>
 
       {/* Total box */}
       <div style={{ display: 'flex', border: `1px solid ${NAVY}`, marginBottom: '7px' }}>
         <div style={{ background: NAVY, color: '#fff', padding: '10px 16px', fontSize: '10px', fontWeight: '600', display: 'flex', alignItems: 'center', minWidth: '165px' }}>
-          {'御見積金額（税込）'}
+          {t('estimateTotal')}
         </div>
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', padding: '6px 20px' }}>
           <span style={{ fontSize: '26px', fontWeight: '700', letterSpacing: '1px' }}>
-            {'¥'}{total.toLocaleString('ja-JP')}
+            {fmt(total)}
           </span>
         </div>
       </div>
-      <div style={{ fontSize: '8px', color: '#666', marginBottom: '22px' }}>{conditions}</div>
+      <div style={{ fontSize: '8px', color: '#666', marginBottom: '22px' }}>{formatConditions(conditions)}</div>
 
       {/* Vehicle */}
       <div style={{ marginBottom: '20px' }}>
         <div style={{ fontSize: '10px', fontWeight: '700', color: NAVY, marginBottom: '6px' }}>
-          {'■ 御見積車両'}
+          ■ {t('vehicle')}
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <tbody>
@@ -188,28 +185,28 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
       {/* PDR items */}
       {pdr.length > 0 && (
         <div style={{ marginBottom: '20px' }}>
-          <SecHead num={'①'} title={'デントリペア（PDR）作業工賞'} />
+          <SecHead num={'①'} title={t('pdr')} />
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                <th style={{ ...TH, textAlign: 'left', width: '36%' }}>{'部位'}</th>
-                <th style={{ ...TH, width: '14%', textAlign: 'right' }}>{'凹み数'}</th>
-                <th style={{ ...TH, width: '25%', textAlign: 'right' }}>{'金額（税抜）'}</th>
-                <th style={{ ...TH, width: '25%', textAlign: 'right' }}>{'金額（税込）'}</th>
+                <th style={{ ...TH, textAlign: 'left', width: '36%' }}>{t('part')}</th>
+                <th style={{ ...TH, width: '14%', textAlign: 'right' }}>{t('dents')}</th>
+                <th style={{ ...TH, width: '25%', textAlign: 'right' }}>{t('exclTax')}</th>
+                <th style={{ ...TH, width: '25%', textAlign: 'right' }}>{t('inclTax')}</th>
               </tr>
             </thead>
             <tbody>
               {pdr.map((it, i) => (
                 <tr key={i}>
-                  <td style={TD}>{it.part_label || it.description || '—'}</td>
-                  <td style={TDR}>{it.dent_count}{'発'}</td>
+                  <td style={TD}>{part(it)}</td>
+                  <td style={TDR}>{it.dent_count}{t('dentSuffix')}</td>
                   <td style={TDR}>{fmt(it.subtotal)}</td>
                   <td style={TDR}>{fmt(it.subtotal == null ? null : Math.round(it.subtotal * 1.1))}</td>
                 </tr>
               ))}
               <tr>
-                <td style={TDB}>PDR{'作業工賞 小計'}</td>
-                <td style={TDBR}>{pdrDents}{'発'}</td>
+                <td style={TDB}>{t('pdrSubtotal')}</td>
+                <td style={TDBR}>{pdrDents}{t('dentSuffix')}</td>
                 <td style={TDBR}>{fmt(pdrSub)}</td>
                 <td style={TDBR}>{fmt(Math.round(pdrSub * 1.1))}</td>
               </tr>
@@ -221,7 +218,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
       {/* Ancillary */}
       {anc.length > 0 && (
         <div style={{ marginBottom: '20px' }}>
-          <SecHead num={'②'} title={'付帯費用'} />
+          <SecHead num={'②'} title={t('ancillary')} />
           <AncTable rows={anc} sub={ancSub} />
         </div>
       )}
@@ -229,7 +226,7 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
       {/* Travel */}
       {trav.length > 0 && (
         <div style={{ marginBottom: '20px' }}>
-          <SecHead num={'③'} title={'遠方対応費'} />
+          <SecHead num={'③'} title={t('travel')} />
           <AncTable rows={trav} sub={travSub} />
         </div>
       )}
@@ -237,21 +234,21 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
       {/* Grand total */}
       <div style={{ marginBottom: '28px' }}>
         <div style={{ fontSize: '10px', fontWeight: '700', color: NAVY, marginBottom: '6px' }}>
-          {'■ 御見積合計'}
+          ■ {t('summary')}
         </div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <tbody>
             <tr>
-              <td style={{ ...TD, width: '60%' }}>{'税抜合計'}</td>
+              <td style={{ ...TD, width: '60%' }}>{t('subtotalExclTax')}</td>
               <td style={TDR}>{fmt(subtotal)}</td>
             </tr>
             <tr>
-              <td style={TD}>{'消費税（10%）'}</td>
+              <td style={TD}>{t('tax')}</td>
               <td style={TDR}>{fmt(taxAmt)}</td>
             </tr>
             <tr>
               <td style={{ border: `1px solid ${NAVY}`, padding: '8px', background: NAVY, color: '#fff', fontWeight: '700', fontSize: '10px' }}>
-                {'合計（税込）'}
+                {t('total')}
               </td>
               <td style={{ border: `1px solid ${NAVY}`, padding: '8px', background: NAVY, color: '#fff', fontWeight: '700', fontSize: '14px', textAlign: 'right' }}>
                 {fmt(total)}
@@ -264,22 +261,22 @@ function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, 
       {/* Issuer */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '24px' }}>
         <div style={{ fontSize: '9px', lineHeight: 1.9 }}>
-          <div style={{ fontWeight: '700', marginBottom: '4px' }}>{'【発行者】'}</div>
+          <div style={{ fontWeight: '700', marginBottom: '4px' }}>{t('issuer')}</div>
           <div>D&apos;LEON</div>
-          <div>{'登録番号：T5810906411674'}</div>
-          <div>{'担当者：BARROS LEON GABRIEL'}</div>
-          <div>{'連絡先：080-1586-0585（LEON KAMILA）'}</div>
-          <div style={{ color: '#999', fontSize: '8px' }}>{'（住所・社印は正式版にて追記いたします）'}</div>
+          <div>{t('taxNumber')}: T5810906411674</div>
+          <div>{t('contactPerson')}: BARROS LEON GABRIEL</div>
+          <div>{t('contact')}: 080-1586-0585 (LEON KAMILA)</div>
+          <div style={{ color: '#999', fontSize: '8px' }}>{t('issuerNote')}</div>
         </div>
         <div style={{ border: '1.5px solid #aaa', width: '72px', height: '72px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', color: '#aaa', flexShrink: 0 }}>
-          {'印'}
+          {t('seal')}
         </div>
       </div>
 
       {/* Notes */}
       {notes && (
         <div>
-          <div style={{ fontWeight: '700', fontSize: '9px', marginBottom: '6px' }}>{'【備考】'}</div>
+          <div style={{ fontWeight: '700', fontSize: '9px', marginBottom: '6px' }}>{t('notes')}</div>
           <div style={{ border: `1px solid ${BORD}`, padding: '8px 12px', fontSize: '9px', lineHeight: 1.9, color: '#333' }}>
             {notes.split('\n').map((line, i) => (
               <div key={i}>{line || ' '}</div>
@@ -346,6 +343,28 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
   const [deliveries,   setDeliveries]   = useState<any[]>([])
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const isDraft = docStatus === 'draft'
+  const [language, setLanguage] = useState<EstimateLanguage>(
+    isEstimateLanguage(doc.document_language) ? doc.document_language : 'ja',
+  )
+  const [savingLanguage, setSavingLanguage] = useState(false)
+  const [issuedAt, setIssuedAt] = useState<string | null>(doc.issued_at ?? null)
+  const previewDoc = { ...doc, document_language: language, issued_at: issuedAt }
+
+  async function changeLanguage(value: string) {
+    if (!isEstimateLanguage(value) || savingLanguage || !isDraft) return
+    setSavingLanguage(true)
+    setMsg('')
+    try {
+      const result = await setEstimateLanguageAction(doc.id, value)
+      if (result.error) setMsg('Erro: ' + result.error)
+      else setLanguage(value)
+    } catch {
+      setMsg('Erro ao salvar o idioma do orçamento.')
+    } finally {
+      setSavingLanguage(false)
+    }
+  }
+
 
   const doSave = useCallback(async (
     s: string, n: string, c: string, its: DocItem[], m: Record<string, string>
@@ -415,51 +434,37 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
     const res = await emitirEstimativaAction(doc.id)
     setEmitting(false)
     if (res.error) { setMsg('Erro: ' + res.error); return }
+    setIssuedAt(res.issuedAt ?? null)
     setDocStatus('issued'); setMsg('発行しました！')
   }
 
   // ─── Email helpers ─────────────────────────────────────────────────────────
-  function genSubject() {
-    const veh = [vehicle?.make, vehicle?.model].filter(Boolean).join(' ')
-    return veh ? `【D'LEON】${veh} お見積書 ${doc.doc_number}` : `【D'LEON】お見積書 ${doc.doc_number}`
-  }
-
-  function genBody() {
-    const name   = customer?.name ?? ''
-    const make   = vehicle?.make ?? ''
-    const model  = vehicle?.model ?? ''
-    const plate  = vehicle?.plate ?? ''
-    const total  = Number(doc.total_amount ?? 0).toLocaleString('ja-JP')
-    const num    = doc.doc_number ?? ''
-    const honor  = name ? `${name} 御中` : '御担当者様'
-    return `${honor}
-
-いつもお世話になっております。
-D'LEONです。
-
-下記車両のお見積書をお送りいたします。
-
-車両：${make} ${model}
-ナンバー：${plate || '—'}
-見積番号：${num}
-見積金額：¥${total}（税込）
-
-添付のお見積書をご確認ください。
-
-ご不明点や修正のご希望がございましたら、
-お気軽にご連絡ください。
-
-何卒よろしくお願いいたします。
-
-D'LEON`
-  }
-
   function openEmailModal() {
+    const { t, money, customer: customerName } = estimateCopy(language)
+    const vehicleName = [vehicle?.make, vehicle?.model].filter(Boolean).join(' ')
+    const greeting = language === 'ja'
+      ? (customer?.name ? customer.name + ' 御中' : 'ご担当者様')
+      : customerName(customer?.name)
+    const emailDetails = [
+      greeting,
+      '',
+      t('emailIntro'),
+      '',
+      t('vehicle') + ': ' + (vehicleName || '—'),
+      t('plate') + ': ' + (vehicle?.plate || '—'),
+      t('number') + ': ' + doc.doc_number,
+      t('estimateTotal') + ': ' + money(total),
+      '',
+      t('emailClosing'),
+      '',
+      "D'LEON",
+    ]
+
     setEmailStep('compose')
     setEmailTo(customer?.email ?? '')
     setEmailCc('')
-    setEmailSubject(genSubject())
-    setEmailBody(genBody())
+    setEmailSubject(["D'LEON", t('title'), vehicleName, doc.doc_number].filter(Boolean).join(' · '))
+    setEmailBody(emailDetails.join('\n'))
     setSendErr('')
     setShowEmail(true)
     // Load history
@@ -534,7 +539,7 @@ D'LEON`
 
       {/* Hidden print target */}
       <div id="dleon-print" style={{ display: 'none' }}>
-        <A4Preview doc={doc} items={items} subject={subject} notes={notes} conditions={conditions} customer={customer} vehicle={vehicle} meta={meta} />
+        <A4Preview doc={previewDoc} items={items} subject={subject} notes={notes} conditions={conditions} customer={customer} vehicle={vehicle} meta={meta} />
       </div>
 
       <div style={{ minHeight: '100vh', background: '#0A0A0A', color: '#F0EEE9', fontFamily: 'system-ui', display: 'flex', flexDirection: 'column' }}>
@@ -551,15 +556,29 @@ D'LEON`
 
           <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center' }}>
             {msg && <span style={{ fontSize: '12px', color: msg.startsWith('Erro') ? '#ef4444' : '#22c55e' }}>{msg}</span>}
+            <select
+              aria-label="Idioma do orçamento"
+              value={language}
+              disabled={!isDraft || savingLanguage || emitting}
+              onChange={event => void changeLanguage(event.target.value)}
+              style={{ ...INPUT, width: 'auto' }}
+            >
+              {Object.entries(estimateLanguages).map(([code, label]) => (
+                <option key={code} value={code}>{label}</option>
+              ))}
+            </select>
             <a
               href={`/api/estimativas/${doc.id}/pdf`}
               download
+              aria-disabled={savingLanguage}
+              onClick={event => { if (savingLanguage) event.preventDefault() }}
               style={{ background: '#1A1A1A', color: '#CCC', border: '1px solid #2A2A2A', borderRadius: '6px', padding: '7px 14px', fontSize: '12px', cursor: 'pointer', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
             >
               ⬇ PDF
             </a>
             <button
               onClick={openEmailModal}
+              disabled={savingLanguage}
               style={{ background: '#1B2744', color: '#fff', border: 'none', borderRadius: '6px', padding: '7px 14px', fontSize: '12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
             >
               ✉ 送信
@@ -573,7 +592,7 @@ D'LEON`
             {isDraft && (
               <button
                 onClick={handleEmit}
-                disabled={emitting || (total === 0 && !(pricingDelegated && approvalStatus === 'approved'))}
+                disabled={savingLanguage || emitting || (total === 0 && !(pricingDelegated && approvalStatus === 'approved'))}
                 style={{ background: '#FF6B00', color: '#fff', border: 'none', borderRadius: '6px', padding: '7px 18px', fontSize: '12px', fontWeight: '600', cursor: (emitting || (total === 0 && !(pricingDelegated && approvalStatus === 'approved'))) ? 'not-allowed' : 'pointer', opacity: (emitting || (total === 0 && !(pricingDelegated && approvalStatus === 'approved'))) ? 0.5 : 1 }}
               >
                 {emitting ? '発行中...' : '発行する'}
@@ -742,7 +761,7 @@ D'LEON`
           {/* Preview */}
           <div style={{ overflowY: 'auto', background: '#2C2C2E', padding: '32px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
             <div style={{ transform: 'scale(0.72)', transformOrigin: 'top center', width: '794px', marginBottom: '-310px', boxShadow: '0 8px 40px rgba(0,0,0,0.6)' }}>
-              <A4Preview doc={doc} items={items} subject={subject} notes={notes} conditions={conditions} customer={customer} vehicle={vehicle} meta={meta} />
+              <A4Preview doc={previewDoc} items={items} subject={subject} notes={notes} conditions={conditions} customer={customer} vehicle={vehicle} meta={meta} />
             </div>
           </div>
         </div>

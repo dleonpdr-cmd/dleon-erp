@@ -10,6 +10,8 @@ import type { ReactElement } from 'react'
 import path from 'path'
 import EstimativaPDF from '@/components/estimativas/EstimativaPDF'
 import { checkEstimativaAccess } from '@/lib/mobile-estimativa-auth'
+import { docIsVisible, getOfficeAccess } from '@/lib/estimativa-access'
+import { isEstimateLanguage } from '@/lib/estimate-language'
 
 function registerFonts() {
   Font.register({
@@ -201,6 +203,31 @@ export async function salvarRascunhoAction(
   return { error: null, subtotal, taxAmount, total }
 }
 
+export async function setEstimateLanguageAction(docId: string, language: string) {
+  if (!isEstimateLanguage(language)) return { error: 'Idioma inválido' }
+
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Não autenticado' }
+  const access = await getOfficeAccess(user.id)
+  const { data: doc } = await supabase.from('documents')
+    .select('operation_id, cases(operation_id)')
+    .eq('id', docId).eq('doc_type', 'estimate').maybeSingle()
+  const relatedCase = Array.isArray(doc?.cases) ? doc.cases[0] : doc?.cases
+  if (!doc || !docIsVisible(access, doc.operation_id, relatedCase?.operation_id ?? null)) {
+    return { error: 'Orçamento indisponível' }
+  }
+
+  const { data, error } = await supabase.from('documents')
+    .update({ document_language: language })
+    .eq('id', docId).eq('doc_type', 'estimate').eq('doc_status', 'draft')
+    .select('id').maybeSingle()
+  if (error || !data) return { error: error?.message ?? 'O idioma só pode ser alterado no rascunho' }
+
+  revalidatePath(`/estimativas/${docId}`)
+  return { error: null }
+}
+
 export async function emitirEstimativaAction(docId: string) {
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -224,11 +251,12 @@ export async function emitirEstimativaAction(docId: string) {
     return { error: 'Total não pode ser zero' }
   }
 
+  const issuedAt = new Date().toISOString()
   const { error } = await supabase
     .from('documents')
     .update({
       doc_status: 'issued',
-      issued_at: new Date().toISOString(),
+      issued_at: issuedAt,
       issued_by: user.id,
     })
     .eq('id', docId)
@@ -243,7 +271,7 @@ export async function emitirEstimativaAction(docId: string) {
   })
 
   revalidatePath(`/estimativas/${docId}`)
-  return { error: null }
+  return { error: null, issuedAt }
 }
 
 export async function enviarEmailAction(
@@ -348,6 +376,7 @@ export async function enviarEmailAction(
         doc_number:   doc.doc_number,
         total_amount: doc.total_amount,
         doc_status:   doc.doc_status,
+        document_language: isEstimateLanguage(doc.document_language) ? doc.document_language : 'ja',
       },
     },
   })
