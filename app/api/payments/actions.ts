@@ -169,9 +169,9 @@ export type WorkOrderParaFaturar = {
   ready_to_invoice_at: string | null
   qc_required: boolean
   tracking_mode: string
+  invoice_amount: number | null
   case: {
     case_number: string
-    total_amount: number
     customer_id: string
     customer_name: string
     vehicle_make: string
@@ -190,6 +190,7 @@ export async function listarWorkOrdersParaFaturar(): Promise<{
     .from('work_orders')
     .select(`
       id, wo_number, ready_to_invoice_at, qc_required, tracking_mode,
+      estimate:documents!document_id(doc_type, total_amount),
       cases!inner(
         case_number, total_amount, customer_id,
         customers!inner(name),
@@ -208,9 +209,11 @@ export async function listarWorkOrdersParaFaturar(): Promise<{
     ready_to_invoice_at: wo.ready_to_invoice_at,
     qc_required:         wo.qc_required,
     tracking_mode:       wo.tracking_mode,
+    invoice_amount:      wo.estimate?.doc_type === 'estimate' && wo.estimate.total_amount != null
+      ? Number(wo.estimate.total_amount)
+      : Number(wo.cases.total_amount) > 0 ? Number(wo.cases.total_amount) : null,
     case: {
       case_number:   wo.cases.case_number,
-      total_amount:  Number(wo.cases.total_amount),
       customer_id:   wo.cases.customer_id,
       customer_name: wo.cases.customers?.name ?? '—',
       vehicle_make:  wo.cases.vehicles?.make ?? '',

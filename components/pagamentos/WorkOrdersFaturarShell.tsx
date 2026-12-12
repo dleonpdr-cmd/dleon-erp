@@ -50,11 +50,10 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
 
   function openFaturaModal() {
     if (selected.size === 0) { flash('Selecione ao menos uma OS.', true); return }
-    // Sugerir total a partir da soma dos casos
-    const total = workOrders
-      .filter(wo => selected.has(wo.id))
-      .reduce((s, wo) => s + (wo.case.total_amount || 0), 0)
-    setValorTotal(total > 0 ? String(total) : '')
+    const selectedWOs = workOrders.filter(wo => selected.has(wo.id))
+    const hasMissingAmount = selectedWOs.some(wo => wo.invoice_amount === null)
+    const total = selectedWOs.reduce((sum, wo) => sum + (wo.invoice_amount ?? 0), 0)
+    setValorTotal(!hasMissingAmount && total > 0 ? String(total) : '')
     setDataVencimento(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10))
     setObservacoes('')
     setFaturaModal(true)
@@ -172,7 +171,7 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
               </div>
               {/* Valor */}
               <span style={{ fontSize: '13px', textAlign: 'right', color: '#F0EEE9' }}>
-                {wo.case.total_amount > 0 ? fmt(wo.case.total_amount) : '—'}
+                {wo.invoice_amount !== null ? fmt(wo.invoice_amount) : '—'}
               </span>
               {/* QC */}
               <span style={{ textAlign: 'center', fontSize: '11px' }}>

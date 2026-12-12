@@ -238,6 +238,9 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
 
   // ─── Render ──────────────────────────────────────────────────────────────────
 
+  const conferenceWaived = wo.tracking_mode === 'simple' && wo.qc_required === false
+  const conferenceStatus = wo.quality_check?.status
+
   return (
     <div>
       {/* Msg flash */}
@@ -271,7 +274,16 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
           { label: 'Responsável', value: wo.responsible?.name ?? '—', color: '#F0EEE9' },
           { label: 'Início', value: wo.started_at ? new Date(wo.started_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—', color: '#F0EEE9' },
           { label: 'Tempo efetivo', value: formatWorkedTime(workedMin), color: wo.status === 'in_progress' ? '#FF6B00' : '#F0EEE9' },
-          { label: 'QC', value: wo.quality_check?.status === 'approved' ? '✓ Aprovado' : wo.quality_check?.status === 'rejected' ? '✗ Reprovado' : wo.status === 'waiting_qc' ? 'Em revisão' : 'Pendente', color: wo.quality_check?.status === 'approved' ? '#1D9E75' : wo.quality_check?.status === 'rejected' ? '#E24B4A' : '#555' },
+          {
+            label: 'Conferência',
+            value: conferenceWaived ? 'Dispensada'
+              : conferenceStatus === 'approved' ? '✓ Aprovado'
+              : conferenceStatus === 'rejected' ? '✗ Reprovado'
+              : wo.status === 'waiting_qc' ? 'Em revisão' : 'Pendente',
+            color: conferenceWaived ? '#888'
+              : conferenceStatus === 'approved' ? '#1D9E75'
+              : conferenceStatus === 'rejected' ? '#E24B4A' : '#555',
+          },
         ].map(k => (
           <div key={k.label} style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '10px', padding: '14px' }}>
             <div style={{ fontSize: '10px', color: '#555', marginBottom: '4px' }}>{k.label.toUpperCase()}</div>
