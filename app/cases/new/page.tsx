@@ -15,6 +15,22 @@ const plusBtn = { background: 'none', border: 'none', color: '#FF6B00', fontSize
 
 const partOptions = ['Roof','Hood','Trunk','Front Door LH','Front Door RH','Rear Door LH','Rear Door RH','Fender LH','Fender RH','Quarter LH','Quarter RH','Pillar LH','Pillar RH']
 
+// Definido fora de NewCasePage: dentro dele o componente era recriado a cada
+// tecla digitada, remontava os campos e o foco voltava ao primeiro (autoFocus).
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+      <div style={{ background: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '28px', width: '420px', maxWidth: '90vw' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+          <h3 style={{ fontSize: '14px', fontWeight: '600', color: '#F0EEE9' }}>{title}</h3>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#555', fontSize: '18px', cursor: 'pointer' }}>✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export default function NewCasePage() {
   const router = useRouter()
   const supabase = createSupabaseBrowserClient()
@@ -154,19 +170,6 @@ export default function NewCasePage() {
 
     router.push(`/cases/${caseData.id}`)
   }
-
-  // ── Modal base
-  const Modal = ({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) => (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-      <div style={{ background: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '28px', width: '420px', maxWidth: '90vw' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-          <h3 style={{ fontSize: '14px', fontWeight: '600', color: '#F0EEE9' }}>{title}</h3>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#555', fontSize: '18px', cursor: 'pointer' }}>✕</button>
-        </div>
-        {children}
-      </div>
-    </div>
-  )
 
   return (
     <div style={{ minHeight: '100vh', background: '#0A0A0A', color: '#F0EEE9', fontFamily: 'system-ui' }}>
