@@ -239,7 +239,9 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
   // ─── Render ──────────────────────────────────────────────────────────────────
 
   const conferenceWaived = wo.tracking_mode === 'simple' && wo.qc_required === false
-  const conferenceStatus = wo.quality_check?.status
+  const approvalRecorded = Boolean(wo.qc_approved_at) &&
+    ['completed', 'ready_to_invoice', 'invoiced'].includes(wo.status)
+  const conferenceStatus = approvalRecorded ? 'approved' : wo.quality_check?.status
 
   return (
     <div>
