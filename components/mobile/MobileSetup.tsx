@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { MobileLanguageSelect, useMobileLanguage } from './MobileLanguage'
 import { setSessionState } from '@/app/api/roles/actions'
-import { ROLE_LABEL, ROLE_COLOR, type OperationalRole } from '@/app/api/roles/constants'
+import { ROLE_COLOR, type OperationalRole } from '@/app/api/roles/constants'
 
 type Op = {
   operationId: string
@@ -35,6 +36,7 @@ const S = {
 }
 
 export default function MobileSetup({ userEmail, myOperations }: Props) {
+  const { t, role } = useMobileLanguage()
   const router = useRouter()
   const [pending, startT] = useTransition()
   const [selOp, setSelOp] = useState<string>(myOperations[0]?.operationId ?? '')
@@ -61,13 +63,14 @@ export default function MobileSetup({ userEmail, myOperations }: Props) {
     return (
       <div style={S.screen}>
         <div style={S.logo}>D'LEON</div>
-        <div style={S.title}>Olá 👋</div>
+        <div style={S.title}>{t('welcome')} 👋</div>
         <div style={S.sub}>{userEmail}</div>
+        <MobileLanguageSelect />
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '12px', textAlign: 'center' }}>
           <div style={{ fontSize: '40px' }}>🔗</div>
-          <div style={{ fontSize: '15px', fontWeight: '600' }}>Conta não vinculada</div>
+          <div style={{ fontSize: '15px', fontWeight: '600' }}>{t('unlinked')}</div>
           <div style={{ fontSize: '13px', color: '#555', lineHeight: '1.5' }}>
-            Peça ao administrador para vincular seu usuário a um técnico no ERP.
+            {t('linkHelp')}
           </div>
         </div>
       </div>
@@ -77,8 +80,9 @@ export default function MobileSetup({ userEmail, myOperations }: Props) {
   return (
     <div style={S.screen}>
       <div style={S.logo}>D'LEON</div>
-      <div style={S.title}>Selecionar operação</div>
+      <div style={S.title}>{t('selectOperation')}</div>
       <div style={S.sub}>{userEmail}</div>
+      <div style={{ marginBottom: 16 }}><MobileLanguageSelect /></div>
 
       {myOperations.map(op => (
         <div
@@ -94,7 +98,7 @@ export default function MobileSetup({ userEmail, myOperations }: Props) {
           </div>
           {op.roles.length > 0 && (
             <div style={{ fontSize: '11px', color: '#555', marginTop: '4px' }}>
-              {op.roles.map(r => ROLE_LABEL[r]).join(' · ')}
+              {op.roles.map(r => role(r)).join(' · ')}
             </div>
           )}
         </div>
@@ -102,11 +106,11 @@ export default function MobileSetup({ userEmail, myOperations }: Props) {
 
       {currentOp && currentOp.roles.length > 1 && (
         <div style={{ marginTop: '16px' }}>
-          <div style={{ fontSize: '11px', color: '#555', marginBottom: '10px' }}>TRABALHAR COMO</div>
+          <div style={{ fontSize: '11px', color: '#555', marginBottom: '10px' }}>{t('selectRole')}</div>
           <div>
             {currentOp.roles.map(r => (
               <span key={r} style={S.chip(ROLE_COLOR[r], selRole === r)} onClick={() => setSelRole(r)}>
-                {selRole === r ? '● ' : '○ '}{ROLE_LABEL[r]}
+                {selRole === r ? '● ' : '○ '}{role(r)}
               </span>
             ))}
           </div>
@@ -118,7 +122,7 @@ export default function MobileSetup({ userEmail, myOperations }: Props) {
         disabled={!selOp || !selRole || pending}
         onClick={confirm}
       >
-        {pending ? 'Entrando...' : 'Entrar'}
+        {pending ? t('working') : t('enter')}
       </button>
     </div>
   )

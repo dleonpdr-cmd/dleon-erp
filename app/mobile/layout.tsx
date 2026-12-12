@@ -1,11 +1,19 @@
 import type { Metadata } from 'next'
+import { MobileLanguageProvider } from '@/components/mobile/MobileLanguage'
+import { isMobileLanguage } from '@/lib/mobile-language'
+import { createSupabaseServerClient } from '@/lib/supabase/server'
 
 export const metadata: Metadata = {
   title: "D'LEON Mobile",
   viewport: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no',
 }
 
-export default function MobileLayout({ children }: { children: React.ReactNode }) {
+export default async function MobileLayout({ children }: { children: React.ReactNode }) {
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  const preference = user?.user_metadata.mobile_language
+  const language = isMobileLanguage(preference) ? preference : 'pt'
+
   return (
     <div style={{
       maxWidth: '430px',
@@ -16,7 +24,7 @@ export default function MobileLayout({ children }: { children: React.ReactNode }
       fontFamily: 'system-ui, -apple-system, sans-serif',
       position: 'relative',
     }}>
-      {children}
+      <MobileLanguageProvider key={user?.id} initialLanguage={language}>{children}</MobileLanguageProvider>
     </div>
   )
 }

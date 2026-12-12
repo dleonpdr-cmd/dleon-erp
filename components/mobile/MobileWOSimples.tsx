@@ -1,10 +1,11 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useMobileLanguage } from './MobileLanguage'
 import { useRouter } from 'next/navigation'
 import { startRepair, finishRepair } from '@/app/api/work-orders/actions'
 import type { WorkOrder } from '@/app/api/work-orders/actions'
-import { WO_STATUS_LABEL, WO_STATUS_COLOR } from '@/app/api/work-orders/constants'
+import { WO_STATUS_COLOR } from '@/app/api/work-orders/constants'
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -14,8 +15,7 @@ type Props = {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function statusBadge(status: string) {
-  const label = WO_STATUS_LABEL[status] ?? status
+function statusBadge(status: string, label: string) {
   const color = WO_STATUS_COLOR[status] ?? '#555'
   return (
     <span style={{
@@ -36,6 +36,7 @@ function statusBadge(status: string) {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function MobileWOSimples({ wo }: Props) {
+  const { language, t, status } = useMobileLanguage()
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
@@ -102,19 +103,19 @@ export default function MobileWOSimples({ wo }: Props) {
             padding: '0 4px',
             lineHeight: 1,
           }}
-          aria-label="Voltar"
+          aria-label={t('back')}
         >
           ‹
         </button>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 11, color: '#666', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            Ordem de Serviço
+            {t('workOrder')}
           </div>
           <div style={{ fontSize: 18, fontWeight: 700, color: '#fff' }}>
             {wo.wo_number}
           </div>
         </div>
-        {statusBadge(localStatus)}
+        {statusBadge(localStatus, status(localStatus))}
       </div>
 
       {/* Vehicle + Customer */}
@@ -127,7 +128,7 @@ export default function MobileWOSimples({ wo }: Props) {
         )}
         {wo.case && (
           <div style={{ fontSize: 12, color: '#555', marginTop: 2 }}>
-            Case #{wo.case.case_number}
+            {t('caseNumber')} #{wo.case.case_number}
           </div>
         )}
       </div>
@@ -143,7 +144,7 @@ export default function MobileWOSimples({ wo }: Props) {
           letterSpacing: '0.06em',
           textTransform: 'uppercase',
         }}>
-          Modo Simples · {wo.qc_required ? 'Com conferência' : 'Sem conferência'}
+          {t('simple')} · {t(wo.qc_required ? 'withQc' : 'withoutQc')}
         </span>
       </div>
 
@@ -151,7 +152,7 @@ export default function MobileWOSimples({ wo }: Props) {
       {wo.notes && (
         <div style={{ padding: '12px 20px', borderBottom: '1px solid #1E1E1E' }}>
           <div style={{ fontSize: 11, color: '#555', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            Observações
+            {t('notes')}
           </div>
           <div style={{ fontSize: 14, color: '#AAA', lineHeight: 1.5 }}>{wo.notes}</div>
         </div>
@@ -171,7 +172,7 @@ export default function MobileWOSimples({ wo }: Props) {
           color: '#E24B4A',
           fontSize: 13,
         }}>
-          {error}
+          {language === 'pt' ? error : t('repairError')}
         </div>
       )}
 
@@ -195,7 +196,7 @@ export default function MobileWOSimples({ wo }: Props) {
               transition: 'background 0.15s',
             }}
           >
-            {isPending ? 'Aguarde…' : '▶ Iniciar reparo'}
+            {isPending ? t('working') : '▶ ' + t('start')}
           </button>
         )}
 
@@ -217,7 +218,7 @@ export default function MobileWOSimples({ wo }: Props) {
               transition: 'background 0.15s',
             }}
           >
-            {isPending ? 'Aguarde…' : '✓ Finalizar reparo'}
+            {isPending ? t('working') : '✓ ' + t('finish')}
           </button>
         )}
 
@@ -230,8 +231,8 @@ export default function MobileWOSimples({ wo }: Props) {
             fontWeight: 600,
           }}>
             {localStatus === 'waiting_qc'
-              ? '⏳ Aguardando conferência'
-              : '✓ Reparo concluído'}
+              ? '⏳ ' + status('waiting_qc')
+              : '✓ ' + t('repairDone')}
           </div>
         )}
       </div>

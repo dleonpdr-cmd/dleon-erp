@@ -2,9 +2,10 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { useMobileLanguage } from './MobileLanguage'
 import type { CurrentTechnicianContext } from '@/app/api/roles/actions'
 import type { SimpleWOQueueItem } from '@/app/api/work-orders/actions'
-import { WO_STATUS_COLOR, WO_STATUS_LABEL } from '@/app/api/work-orders/constants'
+import { WO_STATUS_COLOR } from '@/app/api/work-orders/constants'
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -40,6 +41,7 @@ function StatusDot({ status }: { status: string }) {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function MobileHomeSimples({ ctx, queue }: Props) {
+  const { t, status } = useMobileLanguage()
   const [query, setQuery] = useState('')
 
   const normalizedQuery = normalizePlate(query)
@@ -56,12 +58,12 @@ export default function MobileHomeSimples({ ctx, queue }: Props) {
   const waitingQC  = filtered.filter(w => w.status === 'waiting_qc')
 
   const sections = normalizedQuery
-    ? [{ label: 'Resultado', items: filtered, accent: '#7F77DD' }]
+    ? [{ label: t('results'), items: filtered, accent: '#7F77DD' }]
     : [
-        { label: 'Em andamento', items: inProgress, accent: '#FF6B00' },
-        { label: 'Pausado',      items: paused,     accent: '#FFB800' },
-        { label: 'Na fila',      items: waiting,    accent: '#888' },
-        { label: 'Aguardando conferência', items: waitingQC, accent: '#7F77DD' },
+        { label: status('in_progress'), items: inProgress, accent: '#FF6B00' },
+        { label: status('paused'),      items: paused,     accent: '#FFB800' },
+        { label: t('queued'),      items: waiting,    accent: '#888' },
+        { label: status('waiting_qc'), items: waitingQC, accent: '#7F77DD' },
       ]
 
   const activeSections = sections.filter(s => s.items.length > 0)
@@ -90,7 +92,10 @@ export default function MobileHomeSimples({ ctx, queue }: Props) {
         <div style={{ fontSize: 20, fontWeight: 700, color: '#fff' }}>
           {ctx.technicianName}
         </div>
-        <div style={{ fontSize: 12, color: '#666', marginTop: 2 }}>Modo Simples</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+          <div style={{ fontSize: 12, color: '#888' }}>{t('simple')}</div>
+          <Link href="/mobile/profile" style={{ color: '#FF8B40', padding: '8px 0', fontSize: 13 }}>{t('profile')}</Link>
+        </div>
       </div>
 
       {/* Busca por placa */}
@@ -100,7 +105,7 @@ export default function MobileHomeSimples({ ctx, queue }: Props) {
             type="text"
             inputMode="text"
             autoCapitalize="characters"
-            placeholder="Buscar por placa…"
+            placeholder={t('search')}
             value={query}
             onChange={e => setQuery(e.target.value)}
             style={{
@@ -119,7 +124,7 @@ export default function MobileHomeSimples({ ctx, queue }: Props) {
           {query && (
             <button
               onClick={() => setQuery('')}
-              aria-label="Limpar busca"
+              aria-label={t('clearSearch')}
               style={{
                 position: 'absolute',
                 right: 10,
@@ -144,14 +149,14 @@ export default function MobileHomeSimples({ ctx, queue }: Props) {
         {/* Fila vazia (nenhuma OS atribuída) */}
         {queueEmpty && (
           <div style={{ padding: '40px 20px', textAlign: 'center', color: '#444', fontSize: 14 }}>
-            Nenhuma OS em aberto
+            {t('empty')}
           </div>
         )}
 
         {/* Busca sem resultado */}
         {noResults && (
           <div style={{ padding: '40px 20px', textAlign: 'center', color: '#444', fontSize: 14 }}>
-            Nenhuma OS com placa "{query.trim()}"
+            {t('noResults')} "{query.trim()}"
           </div>
         )}
 
@@ -195,7 +200,7 @@ export default function MobileHomeSimples({ ctx, queue }: Props) {
                           padding: '2px 7px',
                           flexShrink: 0,
                         }}>
-                          {WO_STATUS_LABEL[wo.status] ?? wo.status}
+                          {status(wo.status)}
                         </span>
                       </div>
                       <div style={{ fontSize: 13, color: '#CCC', marginTop: 2 }}>{vehicleLabel}</div>
