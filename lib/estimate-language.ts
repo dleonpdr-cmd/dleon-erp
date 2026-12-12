@@ -83,6 +83,16 @@ const mobilePartIds: Record<string, string> = {
   rear: 'rear_bumper',
 }
 
+function catalogPartKey(id: string | undefined) {
+  const raw = id ?? ''
+  return Object.hasOwn(mobilePartIds, raw) ? mobilePartIds[raw] : raw.replace(/^fender_/, 'front_fender_')
+}
+
+/** True quando o part_id é uma peça do catálogo (o nome sai traduzido no documento). */
+export function isCatalogPart(item: { part_id?: string }) {
+  return Object.hasOwn(parts, catalogPartKey(item.part_id))
+}
+
 export function estimateCopy(value: unknown) {
   const language = isEstimateLanguage(value) ? value : 'ja'
   const t = (key: Label) => labels[key][index[language]]

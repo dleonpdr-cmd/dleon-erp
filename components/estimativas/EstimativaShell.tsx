@@ -2,7 +2,7 @@
 import { useState, useEffect, useRef, useCallback, useTransition } from 'react'
 import Link from 'next/link'
 import { salvarRascunhoAction, emitirEstimativaAction, enviarEmailAction, getDeliveryHistoryAction, setEstimateLanguageAction } from '@/app/api/estimativas/actions'
-import { estimateCopy, estimateLanguages, isEstimateLanguage, type EstimateLanguage } from '@/lib/estimate-language'
+import { estimateCopy, estimateLanguages, isCatalogPart, isEstimateLanguage, type EstimateLanguage } from '@/lib/estimate-language'
 import { setItemPrice } from '@/lib/estimativa-review'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -720,7 +720,18 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
                 const gi = items.indexOf(it)
                 return (
                   <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 60px 80px 20px', gap: '4px', marginBottom: '4px', alignItems: 'center' }}>
-                    <input style={{ ...INPUT, padding: '5px 8px', fontSize: '11px' }} value={it.part_label || ''} onChange={e => updateItem(gi, 'part_label', e.target.value)} disabled={!isDraft} placeholder={'部位名'} />
+                    {isCatalogPart(it) ? (
+                      // Peça do catálogo: o documento mostra o nome traduzido; part_id e texto salvo ficam preservados.
+                      <input
+                        style={{ ...INPUT, padding: '5px 8px', fontSize: '11px', color: '#F0EEE9', opacity: 0.85 }}
+                        value={estimateCopy(language).part(it)}
+                        readOnly
+                        data-catalog-part="true"
+                        title={'Peça do catálogo: o nome sai traduzido no idioma do orçamento'}
+                      />
+                    ) : (
+                      <input style={{ ...INPUT, padding: '5px 8px', fontSize: '11px' }} value={it.part_label || ''} onChange={e => updateItem(gi, 'part_label', e.target.value)} disabled={!isDraft} placeholder={'部位名'} />
+                    )}
                     <input style={{ ...INPUT, padding: '5px 8px', fontSize: '11px', textAlign: 'center' }} type="number" value={it.dent_count || ''} onChange={e => updateItem(gi, 'dent_count', parseInt(e.target.value) || 0)} disabled={!isDraft} placeholder="0" />
                     <input style={{ ...INPUT, padding: '5px 8px', fontSize: '11px', textAlign: 'right' }} type="number" value={it.subtotal || ''} onChange={e => updateItem(gi, 'subtotal', parseInt(e.target.value) || 0)} disabled={!isDraft} placeholder="0" />
                     {isDraft && <button onClick={() => removeItem(gi)} style={{ background: 'none', border: 'none', color: '#555', cursor: 'pointer', fontSize: '13px', padding: 0 }}>&times;</button>}
