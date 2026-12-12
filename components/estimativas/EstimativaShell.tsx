@@ -35,6 +35,30 @@ type Props = {
 
 // ─── A4 Preview ───────────────────────────────────────────────────────────────
 
+// Definidos no escopo do módulo: se fossem criados dentro de EstimativaShell, cada tecla
+// digitada recriaria o componente, remontaria os campos e o foco seria perdido.
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div style={{ marginBottom: '20px' }}>
+      <div style={{ fontSize: '11px', fontWeight: '600', color: '#888', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '10px', paddingBottom: '6px', borderBottom: '1px solid #1E1E1E' }}>
+        {title}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function AddRowBtn({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      style={{ width: '100%', marginTop: '6px', background: '#141414', border: '1px dashed #2A2A2A', color: '#666', borderRadius: '6px', padding: '6px', fontSize: '11px', cursor: 'pointer' }}
+    >
+      + {label}
+    </button>
+  )
+}
+
 function A4Preview({ doc, items, subject, notes, conditions, customer, vehicle, meta }: {
   doc: any
   items: DocItem[]
@@ -508,22 +532,9 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
   const statusLabel: Record<string, string> = { draft: 'RASCUNHO', issued: '発行済み', cancelled: 'Cancelado' }
   const saveLabel = { saved: 'Salvo ✓', saving: 'Salvando...', unsaved: 'Não salvo', error: 'Erro ao salvar' }[saveStatus]
 
-  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <div style={{ marginBottom: '20px' }}>
-      <div style={{ fontSize: '11px', fontWeight: '600', color: '#888', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '10px', paddingBottom: '6px', borderBottom: '1px solid #1E1E1E' }}>
-        {title}
-      </div>
-      {children}
-    </div>
-  )
-
+  // Section e AddRowBtn ficam fora do componente (ver topo do arquivo) para não remontar os campos a cada tecla.
   const AddBtn = ({ label, section }: { label: string; section: DocItem['section'] }) => (
-    <button
-      onClick={() => addItem(section)}
-      style={{ width: '100%', marginTop: '6px', background: '#141414', border: '1px dashed #2A2A2A', color: '#666', borderRadius: '6px', padding: '6px', fontSize: '11px', cursor: 'pointer' }}
-    >
-      + {label}
-    </button>
+    <AddRowBtn label={label} onClick={() => addItem(section)} />
   )
 
   return (
