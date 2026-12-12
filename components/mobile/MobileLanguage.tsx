@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { saveMobileLanguage } from '@/app/api/roles/mobile-language'
+import { writeLanguageCookie } from '@/lib/app-language'
 import { isMobileLanguage, mobileCopy, mobileLanguages, type MobileLanguage } from '@/lib/mobile-language'
 
 const LanguageContext = createContext<{
@@ -37,7 +38,10 @@ export function MobileLanguageSelect() {
     setError(false)
     try {
       const result = await saveMobileLanguage(value)
-      if (result.success) setLanguage(value)
+      if (result.success) {
+        writeLanguageCookie(value)
+        setLanguage(value)
+      }
       else setError(true)
     } catch {
       setError(true)

@@ -15,11 +15,12 @@ import {
   rejectSimpleQC,
 } from '@/app/api/work-orders/actions'
 import {
-  WO_STATUS_LABEL, WO_STATUS_COLOR,
-  ITEM_STATUS_LABEL, ITEM_STATUS_COLOR,
-  PAUSE_REASON_LABEL, QC_CHECKS, WO_EVENT_LABEL,
+  WO_STATUS_COLOR,
+  ITEM_STATUS_COLOR,
+  PAUSE_REASON_LABEL, QC_CHECKS,
   getNextAction, formatWorkedTime,
 } from '@/app/api/work-orders/constants'
+import { useAppLanguage } from '@/components/AppLanguage'
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
@@ -43,13 +44,16 @@ const btn = (bg: string, color = '#fff'): React.CSSProperties => ({
 type Props = {
   workOrder: WorkOrder
   technicians: { id: string; name: string }[]
+  /** Administrador ativo (calculado no servidor). Só controla a visibilidade dos botões. */
+  canReview?: boolean
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export default function WorkOrderShell({ workOrder: initial, technicians }: Props) {
+export default function WorkOrderShell({ workOrder: initial, technicians, canReview = false }: Props) {
   const [wo, setWo]         = useState<WorkOrder>(initial)
-  const [msg, setMsg]       = useState('')
+  const { t, status, itemStatus, pauseReason: pauseReasonLabel, qcCheck, event, error: translateError, dateTime, time } = useAppLanguage()
+  const [msg, setMsg]       = useState<{ text: string; error: boolean } | null>(null)
   const [pending, startT]   = useTransition()
   const [pauseModal, setPauseModal] = useState(false)
   const [pauseReason, setPauseReason] = useState('lunch')
@@ -96,17 +100,22 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
     })
   }
 
-  function flash(m: string) { setMsg(m); setTimeout(() => setMsg(''), 4000) }
+  function flash(text: string) { setMsg({ text, error: false }); setTimeout(() => setMsg(null), 4000) }
+  // Texto do erro vem do servidor em português; traduz os conhecidos e mantém os demais.
+  function flashError(serverMessage: string) {
+    setMsg({ text: t('errorPrefix') + translateError(serverMessage), error: true })
+    setTimeout(() => setMsg(null), 4000)
+  }
 
   // ── Actions ──────────────────────────────────────────────────────────────────
 
   function handleStart() {
     act(async () => {
       const r = await startRepair(wo.id)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         setWo(prev => ({ ...prev, status: 'in_progress', started_at: prev.started_at ?? new Date().toISOString() }))
-        flash('Reparo iniciado!')
+        flash(t('flashStarted'))
       }
     })
   }
@@ -114,14 +123,14 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
   function handlePause() {
     act(async () => {
       const r = await pauseRepair(wo.id, pauseReason, pauseNotes || undefined)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         setPauseModal(false)
         setWo(prev => ({
           ...prev, status: 'paused',
           pauses: [...prev.pauses, { id: crypto.randomUUID(), reason: pauseReason, reason_notes: pauseNotes || null, started_at: new Date().toISOString(), ended_at: null }],
         }))
-        flash('Serviço pausado.')
+        flash(t('flashPaused'))
       }
     })
   }
@@ -129,13 +138,13 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
   function handleResume() {
     act(async () => {
       const r = await startRepair(wo.id)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         setWo(prev => ({
           ...prev, status: 'in_progress',
           pauses: prev.pauses.map(p => !p.ended_at ? { ...p, ended_at: new Date().toISOString() } : p),
         }))
-        flash('Reparo retomado!')
+        flash(t('flashResumed'))
       }
     })
   }
@@ -143,12 +152,12 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
   function handleFinish() {
     act(async () => {
       const r = await finishRepair(wo.id)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         const isSimpleNoQc = wo.tracking_mode === 'simple' && !wo.qc_required
         const nextStatus = isSimpleNoQc ? 'completed' : 'waiting_qc'
         setWo(prev => ({ ...prev, status: nextStatus as any, finished_at: new Date().toISOString() }))
-        flash(isSimpleNoQc ? 'OS concluída!' : 'Aguardando conferência.')
+        flash(isSimpleNoQc ? t('flashDone') : t('flashWaitingQc'))
       }
     })
   }
@@ -156,24 +165,24 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
   function handleApproveSimpleQC() {
     act(async () => {
       const r = await approveSimpleQC(wo.id)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         setWo(prev => ({ ...prev, status: 'completed', qc_approved_at: new Date().toISOString() }))
-        flash('Conferência aprovada!')
+        flash(t('flashApproved'))
       }
     })
   }
 
   function handleRejectSimpleQC() {
-    if (!simpleQcMotivo.trim()) { flash('Informe o motivo da devolução.'); return }
+    if (!simpleQcMotivo.trim()) { flash(t('flashNeedReason')); return }
     act(async () => {
       const r = await rejectSimpleQC(wo.id, simpleQcMotivo)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         setWo(prev => ({ ...prev, status: 'in_progress', finished_at: null }))
         setSimpleQcRejectModal(false)
         setSimpleQcMotivo('')
-        flash('OS devolvida para o técnico.')
+        flash(t('flashReturned'))
       }
     })
   }
@@ -181,23 +190,23 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
   function handleReturnToRepair() {
     act(async () => {
       const r = await returnToRepair(wo.id)
-      if (r.error) flash('Erro: ' + r.error)
-      else { setWo(prev => ({ ...prev, status: 'in_progress', finished_at: null })); flash('Retornou para reparo.') }
+      if (r.error) flashError(r.error)
+      else { setWo(prev => ({ ...prev, status: 'in_progress', finished_at: null })); flash(t('flashBackToRepair')) }
     })
   }
 
   function handleReadyToInvoice() {
     act(async () => {
       const r = await markReadyToInvoice(wo.id)
-      if (r.error) flash('Erro: ' + r.error)
-      else { setWo(prev => ({ ...prev, status: 'ready_to_invoice' })); flash('Pronto para faturar!') }
+      if (r.error) flashError(r.error)
+      else { setWo(prev => ({ ...prev, status: 'ready_to_invoice' })); flash(t('flashReady')) }
     })
   }
 
   function handleItemStatus(itemId: string, status: 'pending' | 'in_progress' | 'completed' | 'issue') {
     act(async () => {
       const r = await updateItemStatus(itemId, wo.id, status)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else setWo(prev => ({
         ...prev,
         items: prev.items.map(i => i.id === itemId ? { ...i, status, completed_at: status === 'completed' ? new Date().toISOString() : null } : i),
@@ -210,11 +219,11 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
     act(async () => {
       const items = QC_CHECKS.map(c => ({ check_key: c.key, result: qcItems[c.key]?.result ?? 'pending', notes: qcItems[c.key]?.notes || undefined }))
       const r = await submitQC(wo.id, wo.quality_check!.id, items, approved, qcRejReason || undefined, qcNotes || undefined)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         setQcMode(false)
         setWo(prev => ({ ...prev, status: approved ? 'completed' : 'qc_rejected', qc_approved_at: approved ? new Date().toISOString() : null }))
-        flash(approved ? 'QC aprovado! OS concluída.' : 'QC reprovado.')
+        flash(approved ? t('flashQcApproved') : t('flashQcRejected'))
       }
     })
   }
@@ -223,7 +232,7 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
     if (!selectedTech) return
     act(async () => {
       const r = await addTechnician(wo.id, selectedTech)
-      if (r.error) flash('Erro: ' + r.error)
+      if (r.error) flashError(r.error)
       else {
         setAddTechModal(false)
         const tech = technicians.find(t => t.id === selectedTech)
@@ -231,7 +240,7 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
           ...prev,
           technicians: [...prev.technicians, { id: crypto.randomUUID(), work_order_id: wo.id, technician_id: selectedTech, role: 'assistant', added_at: new Date().toISOString(), removed_at: null, technicians: tech ? { id: selectedTech, name: tech.name, role: null } : null }],
         }))
-        flash(`${tech?.name} adicionado.`)
+        flash(t('flashTechAdded', { name: tech?.name ?? '' }))
       }
     })
   }
@@ -247,8 +256,8 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
     <div>
       {/* Msg flash */}
       {msg && (
-        <div style={{ padding: '8px 14px', marginBottom: '16px', borderRadius: '6px', fontSize: '12px', background: msg.startsWith('Erro') ? 'rgba(226,75,74,0.1)' : 'rgba(29,158,117,0.1)', border: `1px solid ${msg.startsWith('Erro') ? '#E24B4A' : '#1D9E75'}`, color: msg.startsWith('Erro') ? '#F09595' : '#1D9E75' }}>
-          {msg}
+        <div style={{ padding: '8px 14px', marginBottom: '16px', borderRadius: '6px', fontSize: '12px', background: msg.error ? 'rgba(226,75,74,0.1)' : 'rgba(29,158,117,0.1)', border: `1px solid ${msg.error ? '#E24B4A' : '#1D9E75'}`, color: msg.error ? '#F09595' : '#1D9E75' }}>
+          {msg.text}
         </div>
       )}
 
@@ -256,15 +265,13 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       {!['cancelled', 'ready_to_invoice', 'invoiced'].includes(wo.status) && (
         <div style={{ ...card, background: '#0D1A14', border: '1px solid #1D9E7544', marginBottom: '16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <div style={{ fontSize: '10px', color: '#1D9E75', marginBottom: '4px' }}>PRÓXIMA AÇÃO</div>
+            <div style={{ fontSize: '10px', color: '#1D9E75', marginBottom: '4px' }}>{t('nextActionTitle')}</div>
             <div style={{ fontSize: '14px', fontWeight: '500', color: '#1D9E75' }}>
-              {wo.status === 'waiting_qc' && wo.tracking_mode === 'simple'
-                ? 'Conferir ou devolver ao técnico'
-                : nextAction.label}
+              {nextAction.key ? t(nextAction.key, { n: nextAction.count }) : nextAction.label}
             </div>
           </div>
           <span style={{ fontSize: '10px', padding: '3px 10px', borderRadius: '8px', background: wo.tracking_mode === 'simple' ? 'rgba(127,119,221,0.15)' : 'rgba(85,85,85,0.3)', color: wo.tracking_mode === 'simple' ? '#7F77DD' : '#888', border: `1px solid ${wo.tracking_mode === 'simple' ? '#7F77DD44' : '#3A3A3A'}`, whiteSpace: 'nowrap' }}>
-            {wo.tracking_mode === 'simple' ? 'Modo Simples' : 'Modo Detalhado'}
+            {wo.tracking_mode === 'simple' ? t('modeSimple') : t('modeDetailed')}
           </span>
         </div>
       )}
@@ -272,16 +279,16 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       {/* KPI Cards */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px', marginBottom: '16px' }}>
         {[
-          { label: 'Status', value: WO_STATUS_LABEL[wo.status], color: WO_STATUS_COLOR[wo.status] },
-          { label: 'Responsável', value: wo.responsible?.name ?? '—', color: '#F0EEE9' },
-          { label: 'Início', value: wo.started_at ? new Date(wo.started_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—', color: '#F0EEE9' },
-          { label: 'Tempo efetivo', value: formatWorkedTime(workedMin), color: wo.status === 'in_progress' ? '#FF6B00' : '#F0EEE9' },
+          { label: t('kpiStatus'), value: status(wo.status), color: WO_STATUS_COLOR[wo.status] },
+          { label: t('kpiLead'), value: wo.responsible?.name ?? '—', color: '#F0EEE9' },
+          { label: t('kpiStart'), value: wo.started_at ? dateTime(wo.started_at) : '—', color: '#F0EEE9' },
+          { label: t('kpiWorked'), value: formatWorkedTime(workedMin), color: wo.status === 'in_progress' ? '#FF6B00' : '#F0EEE9' },
           {
-            label: 'Conferência',
-            value: conferenceWaived ? 'Dispensada'
-              : conferenceStatus === 'approved' ? '✓ Aprovado'
-              : conferenceStatus === 'rejected' ? '✗ Reprovado'
-              : wo.status === 'waiting_qc' ? 'Em revisão' : 'Pendente',
+            label: t('kpiConference'),
+            value: conferenceWaived ? t('confWaived')
+              : conferenceStatus === 'approved' ? t('confApproved')
+              : conferenceStatus === 'rejected' ? t('confRejected')
+              : wo.status === 'waiting_qc' ? t('confInReview') : t('confPending'),
             color: conferenceWaived ? '#888'
               : conferenceStatus === 'approved' ? '#1D9E75'
               : conferenceStatus === 'rejected' ? '#E24B4A' : '#555',
@@ -297,62 +304,62 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       {/* Botões de ação */}
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
         {wo.status === 'waiting' && (
-          <button onClick={handleStart} disabled={pending} style={btn('#1D9E75')}>▶ Iniciar reparo</button>
+          <button onClick={handleStart} disabled={pending} style={btn('#1D9E75')}>{t('btnStart')}</button>
         )}
         {wo.status === 'in_progress' && (<>
-          <button onClick={() => setPauseModal(true)} disabled={pending} style={btn('#2A2A2A', '#888')}>⏸ Pausar</button>
-          <button onClick={handleFinish} disabled={pending} style={btn('#FF6B00')}>✓ Finalizar reparo</button>
+          <button onClick={() => setPauseModal(true)} disabled={pending} style={btn('#2A2A2A', '#888')}>{t('btnPause')}</button>
+          <button onClick={handleFinish} disabled={pending} style={btn('#FF6B00')}>{t('btnFinish')}</button>
         </>)}
         {wo.status === 'paused' && (
-          <button onClick={handleResume} disabled={pending} style={btn('#FF6B00')}>▶ Retomar reparo</button>
+          <button onClick={handleResume} disabled={pending} style={btn('#FF6B00')}>{t('btnResume')}</button>
         )}
-        {wo.status === 'waiting_qc' && wo.tracking_mode === 'simple' && (<>
-          <button onClick={handleApproveSimpleQC} disabled={pending} style={btn('#1D9E75')}>✓ Conferido</button>
-          <button onClick={() => setSimpleQcRejectModal(true)} disabled={pending} style={btn('#E24B4A')}>↩ Devolver</button>
+        {wo.status === 'waiting_qc' && wo.tracking_mode === 'simple' && canReview && (<>
+          <button onClick={handleApproveSimpleQC} disabled={pending} style={btn('#1D9E75')}>{t('btnApprove')}</button>
+          <button onClick={() => setSimpleQcRejectModal(true)} disabled={pending} style={btn('#E24B4A')}>{t('btnReturn')}</button>
         </>)}
         {wo.status === 'waiting_qc' && wo.tracking_mode !== 'simple' && !qcMode && wo.quality_check && (
-          <button onClick={() => setQcMode(true)} style={btn('#7F77DD')}>🔍 Iniciar QC</button>
+          <button onClick={() => setQcMode(true)} style={btn('#7F77DD')}>{t('btnStartQc')}</button>
         )}
         {wo.status === 'qc_rejected' && (
-          <button onClick={handleReturnToRepair} disabled={pending} style={btn('#FF6B00')}>↩ Retornar para reparo</button>
+          <button onClick={handleReturnToRepair} disabled={pending} style={btn('#FF6B00')}>{t('btnReturnRepair')}</button>
         )}
         {wo.status === 'completed' && (
-          <button onClick={handleReadyToInvoice} disabled={pending} style={btn('#1D9E75')}>$ Marcar pronto para faturar</button>
+          <button onClick={handleReadyToInvoice} disabled={pending} style={btn('#1D9E75')}>{t('btnReady')}</button>
         )}
         {wo.status === 'ready_to_invoice' && wo.document_id && (
           <a href={`/estimativas/${wo.document_id}`} style={{ ...btn('#1D9E75'), display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>
-            Criar 請求書 →
+            {t('btnCreateInvoice')}
           </a>
         )}
-        <button onClick={() => setAddTechModal(true)} style={btn('#1A1A1A', '#888')}>+ Técnico</button>
+        <button onClick={() => setAddTechModal(true)} style={btn('#1A1A1A', '#888')}>{t('btnAddTech')}</button>
       </div>
 
       {/* Painéis */}
       <div style={card}>
         <div style={{ fontSize: '11px', color: '#555', marginBottom: '14px' }}>
-          PAINÉIS — {wo.items.filter(i => i.status === 'completed').length}/{wo.items.length} concluídos
+          {t('panelsTitle', { done: wo.items.filter(i => i.status === 'completed').length, total: wo.items.length })}
         </div>
         {wo.items.length === 0 ? (
-          <div style={{ fontSize: '13px', color: '#555', padding: '12px 0' }}>Nenhum painel vinculado a esta OS.</div>
+          <div style={{ fontSize: '13px', color: '#555', padding: '12px 0' }}>{t('panelsEmpty')}</div>
         ) : (
           wo.items.map(item => (
             <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '1fr 80px 90px 140px', gap: '10px', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #1A1A1A' }}>
               <div>
                 <div style={{ fontSize: '13px', fontWeight: '500' }}>{item.part_label}</div>
-                <div style={{ fontSize: '11px', color: '#555' }}>{item.dent_count} dentes · ¥{Number(item.subtotal).toLocaleString('ja-JP')}</div>
+                <div style={{ fontSize: '11px', color: '#555' }}>{t('dents', { n: item.dent_count })} · ¥{Number(item.subtotal).toLocaleString('ja-JP')}</div>
               </div>
               <span style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '6px', background: `${ITEM_STATUS_COLOR[item.status]}22`, color: ITEM_STATUS_COLOR[item.status], textAlign: 'center' }}>
-                {ITEM_STATUS_LABEL[item.status]}
+                {itemStatus(item.status)}
               </span>
               <div suppressHydrationWarning style={{ fontSize: '10px', color: '#555' }}>
-                {item.completed_at ? new Date(item.completed_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}
+                {item.completed_at ? time(item.completed_at) : ''}
               </div>
               {['in_progress', 'waiting'].includes(wo.status) && (
                 <div style={{ display: 'flex', gap: '4px' }}>
                   {item.status !== 'in_progress' && (
                     <button onClick={() => handleItemStatus(item.id, 'in_progress')} disabled={pending}
                       style={{ fontSize: '10px', padding: '3px 7px', background: '#FF6B0022', color: '#FF6B00', border: 'none', borderRadius: '4px', cursor: 'pointer' }}>
-                      Iniciar
+                      {t('itemStart')}
                     </button>
                   )}
                   {item.status !== 'completed' && (
@@ -376,9 +383,9 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
 
       {/* Técnicos */}
       <div style={card}>
-        <div style={{ fontSize: '11px', color: '#555', marginBottom: '12px' }}>EQUIPE</div>
+        <div style={{ fontSize: '11px', color: '#555', marginBottom: '12px' }}>{t('teamTitle')}</div>
         {wo.technicians.length === 0
-          ? <div style={{ fontSize: '13px', color: '#555' }}>Nenhum técnico atribuído.</div>
+          ? <div style={{ fontSize: '13px', color: '#555' }}>{t('teamEmpty')}</div>
           : wo.technicians.map(wt => (
             <div key={wt.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 0', borderBottom: '1px solid #1A1A1A' }}>
               <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: wt.role === 'lead' ? 'rgba(255,107,0,0.15)' : 'rgba(29,158,117,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '600', color: wt.role === 'lead' ? '#FF6B00' : '#1D9E75' }}>
@@ -386,7 +393,7 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: '13px' }}>{wt.technicians?.name}</div>
-                <div style={{ fontSize: '11px', color: '#555' }}>{wt.role === 'lead' ? 'Responsável' : 'Auxiliar'}</div>
+                <div style={{ fontSize: '11px', color: '#555' }}>{wt.role === 'lead' ? t('roleLead') : t('roleAssistant')}</div>
               </div>
             </div>
           ))
@@ -395,19 +402,19 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
 
       {/* Timeline */}
       <div style={card}>
-        <div style={{ fontSize: '11px', color: '#555', marginBottom: '14px' }}>TIMELINE</div>
+        <div style={{ fontSize: '11px', color: '#555', marginBottom: '14px' }}>{t('timelineTitle')}</div>
         {wo.events.length === 0
-          ? <div style={{ fontSize: '13px', color: '#555' }}>Nenhum evento registrado.</div>
+          ? <div style={{ fontSize: '13px', color: '#555' }}>{t('timelineEmpty')}</div>
           : [...wo.events].reverse().map(ev => (
             <div key={ev.id} style={{ display: 'flex', gap: '12px', padding: '8px 0', borderBottom: '1px solid #1A1A1A' }}>
               <div suppressHydrationWarning style={{ fontSize: '11px', color: '#555', minWidth: '90px' }}>
-                {new Date(ev.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                {dateTime(ev.created_at)}
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: '12px', color: '#F0EEE9' }}>
                   {ev.event_type === 'ready_to_invoice' && ev.payload?.action === 'invoiced'
-                    ? 'Fatura emitida'
-                    : WO_EVENT_LABEL[ev.event_type] ?? ev.event_type}
+                    ? t('invoiceIssued')
+                    : event(ev.event_type)}
                 </div>
                 {ev.payload?.reason_notes && <div style={{ fontSize: '11px', color: '#555', marginTop: '2px' }}>{ev.payload.reason_notes}</div>}
                 {ev.payload?.rejection_reason && <div style={{ fontSize: '11px', color: '#E24B4A', marginTop: '2px' }}>{ev.payload.rejection_reason}</div>}
@@ -421,10 +428,10 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       {/* QC Checklist */}
       {qcMode && wo.quality_check && (
         <div style={card}>
-          <div style={{ fontSize: '13px', fontWeight: '500', marginBottom: '16px' }}>Checklist de QC</div>
+          <div style={{ fontSize: '13px', fontWeight: '500', marginBottom: '16px' }}>{t('qcTitle')}</div>
           {QC_CHECKS.map(c => (
             <div key={c.key} style={{ display: 'grid', gridTemplateColumns: '1fr 180px', gap: '10px', alignItems: 'center', marginBottom: '10px' }}>
-              <span style={{ fontSize: '13px' }}>{c.label}</span>
+              <span style={{ fontSize: '13px' }}>{qcCheck(c.key)}</span>
               <div style={{ display: 'flex', gap: '4px' }}>
                 {(['approved', 'rejected', 'na'] as const).map(r => (
                   <button key={r} onClick={() => setQcItems(p => ({ ...p, [c.key]: { ...p[c.key], result: r } }))}
@@ -439,17 +446,17 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
             </div>
           ))}
           <div style={{ marginTop: '12px', marginBottom: '10px' }}>
-            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Observação geral</label>
+            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('qcNotes')}</label>
             <input value={qcNotes} onChange={e => setQcNotes(e.target.value)} style={input} />
           </div>
           <div style={{ marginBottom: '14px' }}>
-            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Motivo da reprovação (se houver)</label>
-            <input value={qcRejReason} onChange={e => setQcRejReason(e.target.value)} style={input} placeholder="Ex: Roof ainda apresenta ondulação..." />
+            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('qcRejReason')}</label>
+            <input value={qcRejReason} onChange={e => setQcRejReason(e.target.value)} style={input} placeholder={t('qcRejPlaceholder')} />
           </div>
           <div style={{ display: 'flex', gap: '8px' }}>
-            <button onClick={() => setQcMode(false)} style={btn('#2A2A2A', '#888')}>Cancelar</button>
-            <button onClick={() => handleSubmitQC(false)} disabled={pending || !qcRejReason} style={btn('#E24B4A')}>✗ Reprovar QC</button>
-            <button onClick={() => handleSubmitQC(true)} disabled={pending} style={btn('#1D9E75')}>✓ Aprovar QC</button>
+            <button onClick={() => setQcMode(false)} style={btn('#2A2A2A', '#888')}>{t('cancel')}</button>
+            <button onClick={() => handleSubmitQC(false)} disabled={pending || !qcRejReason} style={btn('#E24B4A')}>{t('qcReject')}</button>
+            <button onClick={() => handleSubmitQC(true)} disabled={pending} style={btn('#1D9E75')}>{t('qcApprove')}</button>
           </div>
         </div>
       )}
@@ -458,20 +465,20 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       {simpleQcRejectModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
           <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '24px', width: '380px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '6px' }}>Devolver para reparo</h3>
-            <p style={{ fontSize: '12px', color: '#888', marginBottom: '16px' }}>O técnico receberá a OS de volta com seu motivo.</p>
-            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Motivo da devolução *</label>
+            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '6px' }}>{t('returnTitle')}</h3>
+            <p style={{ fontSize: '12px', color: '#888', marginBottom: '16px' }}>{t('returnHelp')}</p>
+            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('returnReason')}</label>
             <textarea
               value={simpleQcMotivo}
               onChange={e => setSimpleQcMotivo(e.target.value)}
-              placeholder="Descreva o que precisa ser corrigido..."
+              placeholder={t('returnPlaceholder')}
               rows={3}
               style={{ ...input, height: 'auto', padding: '8px 10px', width: '100%', resize: 'vertical', marginBottom: '16px', boxSizing: 'border-box' }}
               autoFocus
             />
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => { setSimpleQcRejectModal(false); setSimpleQcMotivo('') }} style={btn('#2A2A2A', '#888')}>Cancelar</button>
-              <button onClick={handleRejectSimpleQC} disabled={pending || !simpleQcMotivo.trim()} style={{ ...btn('#E24B4A'), flex: 1 }}>↩ Confirmar devolução</button>
+              <button onClick={() => { setSimpleQcRejectModal(false); setSimpleQcMotivo('') }} style={btn('#2A2A2A', '#888')}>{t('cancel')}</button>
+              <button onClick={handleRejectSimpleQC} disabled={pending || !simpleQcMotivo.trim()} style={{ ...btn('#E24B4A'), flex: 1 }}>{t('returnConfirm')}</button>
             </div>
           </div>
         </div>
@@ -481,16 +488,16 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       {pauseModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
           <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '24px', width: '360px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '16px' }}>Pausar serviço</h3>
-            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Motivo</label>
+            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '16px' }}>{t('pauseTitle')}</h3>
+            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('pauseReasonLabel')}</label>
             <select value={pauseReason} onChange={e => setPauseReason(e.target.value)} style={{ ...input, marginBottom: '10px' }}>
-              {Object.entries(PAUSE_REASON_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              {Object.keys(PAUSE_REASON_LABEL).map(k => <option key={k} value={k}>{pauseReasonLabel(k)}</option>)}
             </select>
-            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Observação (opcional)</label>
+            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('notesOptional')}</label>
             <input value={pauseNotes} onChange={e => setPauseNotes(e.target.value)} style={{ ...input, marginBottom: '16px' }} />
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => setPauseModal(false)} style={btn('#2A2A2A', '#888')}>Cancelar</button>
-              <button onClick={handlePause} disabled={pending} style={{ ...btn('#FF6B00'), flex: 1 }}>Confirmar pausa</button>
+              <button onClick={() => setPauseModal(false)} style={btn('#2A2A2A', '#888')}>{t('cancel')}</button>
+              <button onClick={handlePause} disabled={pending} style={{ ...btn('#FF6B00'), flex: 1 }}>{t('pauseConfirm')}</button>
             </div>
           </div>
         </div>
@@ -500,16 +507,16 @@ export default function WorkOrderShell({ workOrder: initial, technicians }: Prop
       {addTechModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
           <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '24px', width: '320px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '16px' }}>Adicionar técnico</h3>
+            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '16px' }}>{t('addTechTitle')}</h3>
             <select value={selectedTech} onChange={e => setSelectedTech(e.target.value)} style={{ ...input, marginBottom: '16px' }}>
-              <option value="">— selecionar —</option>
+              <option value="">{t('selectPlaceholder')}</option>
               {technicians
-                .filter(t => !wo.technicians.some(wt => wt.technician_id === t.id))
-                .map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                .filter(tc => !wo.technicians.some(wt => wt.technician_id === tc.id))
+                .map(tc => <option key={tc.id} value={tc.id}>{tc.name}</option>)}
             </select>
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => setAddTechModal(false)} style={btn('#2A2A2A', '#888')}>Cancelar</button>
-              <button onClick={handleAddTech} disabled={!selectedTech || pending} style={{ ...btn('#1D9E75'), flex: 1 }}>Adicionar</button>
+              <button onClick={() => setAddTechModal(false)} style={btn('#2A2A2A', '#888')}>{t('cancel')}</button>
+              <button onClick={handleAddTech} disabled={!selectedTech || pending} style={{ ...btn('#1D9E75'), flex: 1 }}>{t('add')}</button>
             </div>
           </div>
         </div>

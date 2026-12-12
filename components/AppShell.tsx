@@ -2,31 +2,29 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { AppLanguageProvider, AppLanguageSelect, useAppLanguage } from '@/components/AppLanguage'
+import type { AppLanguage } from '@/lib/app-language'
+import type { OfficeKey } from '@/lib/office-language'
 
-const NAV = [
-  { label: 'Dashboard',        href: '/' },
-  { label: 'Operações',        href: '/operations' },
-  { label: 'Workflows',        href: '/workflow-templates' },
-  { label: 'Casos',            href: '/cases' },
-  { label: 'Ordens de Serviço', href: '/work-orders' },
-  { label: '見積書',            href: '/estimativas' },
-  { label: 'Clientes',         href: '/customers' },
-  { label: 'Veículos',         href: '/vehicles' },
-  { label: 'Técnicos',         href: '/technicians' },
-  { label: 'Tabela de Preços', href: '/precos' },
-  { label: 'Comissões',        href: '/commissions' },
-  { label: 'Pagamentos',       href: '/pagamentos' },
-  { label: 'Usuários',         href: '/usuarios' },
+const NAV: { key: OfficeKey; href: string }[] = [
+  { key: 'navDashboard',   href: '/' },
+  { key: 'navOperations',  href: '/operations' },
+  { key: 'navWorkflows',   href: '/workflow-templates' },
+  { key: 'navCases',       href: '/cases' },
+  { key: 'navWorkOrders',  href: '/work-orders' },
+  { key: 'navEstimates',   href: '/estimativas' },
+  { key: 'navCustomers',   href: '/customers' },
+  { key: 'navVehicles',    href: '/vehicles' },
+  { key: 'navTechnicians', href: '/technicians' },
+  { key: 'navPrices',      href: '/precos' },
+  { key: 'navCommissions', href: '/commissions' },
+  { key: 'navPayments',    href: '/pagamentos' },
+  { key: 'navUsers',       href: '/usuarios' },
 ]
 
-export default function AppShell({
-  children,
-  userEmail,
-}: {
-  children: React.ReactNode
-  userEmail?: string
-}) {
+function Shell({ children, userEmail }: { children: React.ReactNode; userEmail?: string }) {
   const pathname = usePathname()
+  const { t } = useAppLanguage()
 
   return (
     <div style={{ minHeight: '100vh', background: '#0A0A0A', color: '#F0EEE9', fontFamily: 'system-ui' }}>
@@ -36,7 +34,10 @@ export default function AppShell({
           <Link href="/" style={{ color: '#FF6B00', fontSize: '18px', fontWeight: '600', textDecoration: 'none' }}>D&apos;LEON</Link>
           <span style={{ color: '#555', fontSize: '13px' }}>ERP</span>
         </div>
-        {userEmail && <span style={{ fontSize: '13px', color: '#555' }}>{userEmail}</span>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <AppLanguageSelect />
+          {userEmail && <span style={{ fontSize: '13px', color: '#555' }}>{userEmail}</span>}
+        </div>
       </div>
 
       {/* Body */}
@@ -47,7 +48,7 @@ export default function AppShell({
             const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
             return (
               <Link
-                key={item.label}
+                key={item.href}
                 href={item.href}
                 style={{
                   display: 'block',
@@ -59,7 +60,7 @@ export default function AppShell({
                   textDecoration: 'none',
                 }}
               >
-                {item.label}
+                {t(item.key)}
               </Link>
             )
           })}
@@ -71,5 +72,22 @@ export default function AppShell({
         </div>
       </div>
     </div>
+  )
+}
+
+export default function AppShell({
+  children,
+  userEmail,
+  language,
+}: {
+  children: React.ReactNode
+  userEmail?: string
+  /** Idioma da conta (lido no servidor). Sem ele, usa o cookie espelho. */
+  language?: AppLanguage
+}) {
+  return (
+    <AppLanguageProvider language={language}>
+      <Shell userEmail={userEmail}>{children}</Shell>
+    </AppLanguageProvider>
   )
 }

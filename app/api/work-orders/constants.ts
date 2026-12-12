@@ -3,7 +3,7 @@ export const WO_STATUS_LABEL: Record<string, string> = {
   in_progress:      'Em reparo',
   paused:           'Pausado',
   waiting_qc:       'Aguardando conferência',
-  qc_rejected:      'Reprovado no QC',
+  qc_rejected:      'Devolvida para correção',
   completed:        'Concluído',
   ready_to_invoice: 'Pronto para faturar',
   invoiced:         'Faturado',
@@ -75,33 +75,42 @@ export function getNextAction(wo: {
   tracking_mode?: string
   items: { status: string }[]
   pauses: { ended_at: string | null }[]
-}): { label: string; action: string } {
+}): { label: string; action: string; key: NextActionKey | null; count: number } {
   // No modo simples não há checklist de painéis — vai direto para Finalizar
   const isSimple = wo.tracking_mode === 'simple'
   const pendingPanels = isSimple ? 0 : wo.items.filter(i => i.status === 'pending').length
   const issuePanels   = isSimple ? 0 : wo.items.filter(i => i.status === 'issue').length
 
+  // `label` (pt) permanece por compatibilidade; a tela usa `key` + `count` para traduzir.
   switch (wo.status) {
     case 'waiting':
-      return { label: 'Iniciar reparo', action: 'start' }
+      return { label: 'Iniciar reparo', action: 'start', key: 'nextStart', count: 0 }
     case 'paused':
-      return { label: 'Retomar reparo', action: 'resume' }
+      return { label: 'Retomar reparo', action: 'resume', key: 'nextResume', count: 0 }
     case 'in_progress':
       if (pendingPanels > 0)
-        return { label: `Concluir ${pendingPanels} painel(is) restante(s)`, action: 'panels' }
-      return { label: 'Finalizar reparo', action: 'finish' }
+        return { label: `Concluir ${pendingPanels} painel(is) restante(s)`, action: 'panels', key: 'nextPanels', count: pendingPanels }
+      return { label: 'Finalizar reparo', action: 'finish', key: 'nextFinish', count: 0 }
     case 'waiting_qc':
-      return { label: isSimple ? 'Conferir ou devolver ao técnico' : 'Aguardando revisão de QC', action: 'qc' }
+      return isSimple
+        ? { label: 'Conferir ou devolver ao técnico', action: 'qc', key: 'nextSimpleQc', count: 0 }
+        : { label: 'Aguardando revisão de QC', action: 'qc', key: 'nextDetailedQc', count: 0 }
     case 'qc_rejected':
-      return { label: issuePanels > 0 ? `Corrigir ${issuePanels} painel(is)` : 'Retornar para reparo', action: 'return' }
+      return issuePanels > 0
+        ? { label: `Corrigir ${issuePanels} painel(is)`, action: 'return', key: 'nextFixPanels', count: issuePanels }
+        : { label: 'Retornar para reparo', action: 'return', key: 'nextReturn', count: 0 }
     case 'completed':
-      return { label: 'Marcar como pronto para faturar', action: 'invoice' }
+      return { label: 'Marcar como pronto para faturar', action: 'invoice', key: 'nextReady', count: 0 }
     case 'ready_to_invoice':
-      return { label: 'Criar 請求書', action: 'create_invoice' }
+      return { label: 'Criar 請求書', action: 'create_invoice', key: 'nextInvoice', count: 0 }
     default:
-      return { label: '—', action: 'none' }
+      return { label: '—', action: 'none', key: null, count: 0 }
   }
 }
+
+export type NextActionKey =
+  | 'nextStart' | 'nextResume' | 'nextPanels' | 'nextFinish' | 'nextSimpleQc'
+  | 'nextDetailedQc' | 'nextFixPanels' | 'nextReturn' | 'nextReady' | 'nextInvoice'
 
 export const WO_EVENT_LABEL: Record<string, string> = {
   created:           'OS criada',
