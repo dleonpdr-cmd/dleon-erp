@@ -21,6 +21,10 @@ import {
   getNextAction, formatWorkedTime,
 } from '@/app/api/work-orders/constants'
 import { useAppLanguage } from '@/components/AppLanguage'
+import {
+  isSimpleQCReturnReason, simpleQCReturnNoteLimit, simpleQCReturnReasonLabel,
+  simpleQCReturnReasons, type SimpleQCReturnReason,
+} from '@/lib/simple-qc-return'
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
@@ -52,7 +56,7 @@ type Props = {
 
 export default function WorkOrderShell({ workOrder: initial, technicians, canReview = false }: Props) {
   const [wo, setWo]         = useState<WorkOrder>(initial)
-  const { t, status, itemStatus, pauseReason: pauseReasonLabel, qcCheck, event, error: translateError, dateTime, time } = useAppLanguage()
+  const { language, t, status, itemStatus, pauseReason: pauseReasonLabel, qcCheck, event, error: translateError, dateTime, time } = useAppLanguage()
   const [msg, setMsg]       = useState<{ text: string; error: boolean } | null>(null)
   const [pending, startT]   = useTransition()
   const [pauseModal, setPauseModal] = useState(false)
@@ -68,7 +72,16 @@ export default function WorkOrderShell({ workOrder: initial, technicians, canRev
   const [selectedTech, setSelectedTech] = useState('')
   // Simple QC
   const [simpleQcRejectModal, setSimpleQcRejectModal] = useState(false)
-  const [simpleQcMotivo, setSimpleQcMotivo] = useState('')
+  const [returnReason, setReturnReason] = useState<SimpleQCReturnReason | ''>('')
+  const [returnNote, setReturnNote] = useState('')
+  const [returnItems, setReturnItems] = useState<string[]>([])
+
+  function closeReturn() {
+    setSimpleQcRejectModal(false)
+    setReturnReason('')
+    setReturnNote('')
+    setReturnItems([])
+  }
 
   const nextAction = getNextAction(wo)
   const activePause = wo.pauses.find(p => !p.ended_at)
@@ -174,14 +187,13 @@ export default function WorkOrderShell({ workOrder: initial, technicians, canRev
   }
 
   function handleRejectSimpleQC() {
-    if (!simpleQcMotivo.trim()) { flash(t('flashNeedReason')); return }
+    if (!returnReason || (returnReason === 'other' && !returnNote.trim())) return
     act(async () => {
-      const r = await rejectSimpleQC(wo.id, simpleQcMotivo)
+      const r = await rejectSimpleQC(wo.id, { reason: returnReason, itemIds: returnItems, note: returnNote })
       if (r.error) flashError(r.error)
       else {
         setWo(prev => ({ ...prev, status: 'in_progress', finished_at: null }))
-        setSimpleQcRejectModal(false)
-        setSimpleQcMotivo('')
+        closeReturn()
         flash(t('flashReturned'))
       }
     })
@@ -464,21 +476,53 @@ export default function WorkOrderShell({ workOrder: initial, technicians, canRev
       {/* Modal devolução QC simples */}
       {simpleQcRejectModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
-          <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '24px', width: '380px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: '500', marginBottom: '6px' }}>{t('returnTitle')}</h3>
+          <div role="dialog" aria-modal="true" aria-labelledby="return-qc-title" style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '20px', width: 'min(420px, calc(100vw - 32px))', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', boxSizing: 'border-box' }}>
+            <h3 id="return-qc-title" style={{ fontSize: '14px', fontWeight: '500', marginBottom: '6px' }}>{t('returnTitle')}</h3>
             <p style={{ fontSize: '12px', color: '#888', marginBottom: '16px' }}>{t('returnHelp')}</p>
-            <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('returnReason')}</label>
+            <fieldset disabled={pending} style={{ border: 0, padding: 0, margin: '0 0 12px' }}>
+              <legend style={{ fontSize: '12px', marginBottom: '4px' }}>{t('returnParts')}</legend>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34, fontSize: 13 }}>
+                <input type="checkbox" checked={returnItems.length === 0} onChange={() => setReturnItems([])} disabled={returnItems.length === 0} />
+                {t('returnWholeVehicle')}
+              </label>
+              <div style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                {wo.items.map(item => (
+                  <label key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 34, fontSize: 13 }}>
+                    <input type="checkbox" checked={returnItems.includes(item.id)} onChange={event => {
+                      const checked = event.target.checked
+                      setReturnItems(current => checked ? [...current, item.id] : current.filter(id => id !== item.id))
+                    }} />
+                    {item.part_label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <label htmlFor="simple-qc-reason" style={{ fontSize: '12px', display: 'block', marginBottom: '4px' }}>{t('returnReason')}</label>
+            <select id="simple-qc-reason" value={returnReason} disabled={pending} onChange={event => {
+              const value = event.target.value
+              setReturnReason(isSimpleQCReturnReason(value) ? value : '')
+            }} style={{ ...input, boxSizing: 'border-box', marginBottom: '12px' }}>
+              <option value="">{t('returnChooseReason')}</option>
+              {simpleQCReturnReasons.map(reason => (
+                <option key={reason} value={reason}>{simpleQCReturnReasonLabel(reason, language)}</option>
+              ))}
+            </select>
+            <label htmlFor="simple-qc-note" style={{ fontSize: '12px', display: 'block', marginBottom: '4px' }}>
+              {t(returnReason === 'other' ? 'returnNoteRequired' : 'returnNoteOptional')}
+            </label>
             <textarea
-              value={simpleQcMotivo}
-              onChange={e => setSimpleQcMotivo(e.target.value)}
+              id="simple-qc-note"
+              value={returnNote}
+              disabled={pending}
+              onChange={event => setReturnNote(event.target.value)}
               placeholder={t('returnPlaceholder')}
+              maxLength={simpleQCReturnNoteLimit}
               rows={3}
-              style={{ ...input, height: 'auto', padding: '8px 10px', width: '100%', resize: 'vertical', marginBottom: '16px', boxSizing: 'border-box' }}
-              autoFocus
+              style={{ ...input, height: 'auto', padding: '8px 10px', resize: 'vertical', marginBottom: '16px', boxSizing: 'border-box' }}
             />
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => { setSimpleQcRejectModal(false); setSimpleQcMotivo('') }} style={btn('#2A2A2A', '#888')}>{t('cancel')}</button>
-              <button onClick={handleRejectSimpleQC} disabled={pending || !simpleQcMotivo.trim()} style={{ ...btn('#E24B4A'), flex: 1 }}>{t('returnConfirm')}</button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <button onClick={closeReturn} disabled={pending} style={btn('#2A2A2A', '#888')}>{t('cancel')}</button>
+              <button onClick={handleRejectSimpleQC} disabled={pending || !returnReason || (returnReason === 'other' && !returnNote.trim())} style={{ ...btn('#E24B4A'), flex: 1 }}>{t('returnConfirm')}</button>
             </div>
           </div>
         </div>

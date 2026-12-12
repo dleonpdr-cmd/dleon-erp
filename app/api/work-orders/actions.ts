@@ -5,6 +5,7 @@ import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import { QC_CHECKS } from './constants'
 import { getUsuarioPerfil } from '@/lib/auth'
+import { isSimpleQCReturnReason, simpleQCReturnNoteLimit, type SimpleQCReturn } from '@/lib/simple-qc-return'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -716,7 +717,7 @@ export async function approveSimpleQC(workOrderId: string): Promise<{ error: str
 
 export async function rejectSimpleQC(
   workOrderId: string,
-  motivo: string
+  request: string | SimpleQCReturn
 ): Promise<{ error: string | null }> {
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -728,15 +729,30 @@ export async function rejectSimpleQC(
     return { error: 'Acesso negado: somente administradores podem devolver OS para reparo' }
   }
 
-  if (!motivo.trim()) return { error: 'Motivo da devolução é obrigatório' }
+  if (typeof request === 'string') {
+    if (!request.trim()) return { error: 'Motivo da devolução é obrigatório' }
+  } else {
+    if (!isSimpleQCReturnReason(request?.reason)) return { error: 'Selecione um motivo de devolução válido' }
+    if (typeof request.note !== 'string') return { error: 'Descreva o motivo ao selecionar Outro' }
+    if (request.reason === 'other' && !request.note.trim()) return { error: 'Descreva o motivo ao selecionar Outro' }
+    if (request.note.trim().length > simpleQCReturnNoteLimit) return { error: 'A observação deve ter até 1000 caracteres' }
+    if (!Array.isArray(request.itemIds) || request.itemIds.some(id => typeof id !== 'string')) {
+      return { error: 'Selecione apenas peças desta ordem de serviço' }
+    }
+  }
 
-  const { error } = await supabase.rpc('devolver_qc_simples', {
-    p_work_order_id: workOrderId,
-    p_motivo: motivo,
-  })
+  const { error } = await supabase.rpc('devolver_qc_simples', typeof request === 'string'
+    ? { p_work_order_id: workOrderId, p_motivo: request }
+    : {
+        p_work_order_id: workOrderId,
+        p_reason_code: request.reason,
+        p_item_ids: request.itemIds,
+        p_note: request.note.trim() || null,
+      })
   if (error) return { error: error.message }
 
   revalidatePath(`/work-orders/${workOrderId}`)
+  revalidatePath(`/mobile/os/${workOrderId}`)
   return { error: null }
 }
 

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { startRepair, finishRepair } from '@/app/api/work-orders/actions'
 import type { WorkOrder } from '@/app/api/work-orders/actions'
 import { WO_STATUS_COLOR } from '@/app/api/work-orders/constants'
+import { isSimpleQCReturnReason, simpleQCReturnReasonLabel } from '@/lib/simple-qc-return'
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -75,6 +76,15 @@ export default function MobileWOSimples({ wo }: Props) {
   const isDone = ['completed', 'waiting_qc', 'ready_to_invoice', 'invoiced'].includes(localStatus)
   const returnReason = wo.qc_required && (canFinish || localStatus === 'paused') &&
     wo.quality_check?.status === 'rejected' ? wo.quality_check.rejection_reason?.trim() : null
+  const returnDetails = returnReason && wo.quality_check?.reviewed_at
+    ? wo.events.find(event => event.event_type === 'returned_to_repair' &&
+        event.payload?.motivo === returnReason &&
+        Date.parse(event.payload.reviewed_at) === Date.parse(wo.quality_check!.reviewed_at!))?.payload
+    : null
+  const reasonCode = returnDetails?.reason_code
+  const partLabels: string[] = Array.isArray(returnDetails?.parts)
+    ? returnDetails.parts.filter((part: unknown): part is string => typeof part === 'string')
+    : []
 
   return (
     <div style={{
@@ -155,10 +165,20 @@ export default function MobileWOSimples({ wo }: Props) {
           <h2 style={{ margin: '0 0 8px', fontSize: 15, color: '#FFB680' }}>
             {status('qc_rejected')}
           </h2>
+          {isSimpleQCReturnReason(reasonCode) && (
+            <p style={{ margin: '0 0 8px', fontSize: 14, overflowWrap: 'anywhere' }}>
+              {t('returnParts')}: {partLabels.length ? partLabels.join(', ') : t('returnWholeVehicle')}
+            </p>
+          )}
           <div style={{ fontSize: 12, color: '#D8A98D' }}>{t('returnReason')}</div>
           <p style={{ margin: '4px 0 0', fontSize: 14, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-            {returnReason}
+            {isSimpleQCReturnReason(reasonCode) ? simpleQCReturnReasonLabel(reasonCode, language) : returnReason}
           </p>
+          {isSimpleQCReturnReason(reasonCode) && typeof returnDetails.note === 'string' && (
+            <p style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+              {returnDetails.note}
+            </p>
+          )}
         </section>
       )}
 
@@ -232,7 +252,7 @@ export default function MobileWOSimples({ wo }: Props) {
               transition: 'background 0.15s',
             }}
           >
-            {isPending ? t('working') : '✓ ' + t('finish')}
+            {isPending ? t('working') : '✓ ' + t(returnReason ? 'resendForInspection' : 'finish')}
           </button>
         )}
 
