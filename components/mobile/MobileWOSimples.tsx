@@ -73,6 +73,8 @@ export default function MobileWOSimples({ wo }: Props) {
   const canStart = localStatus === 'waiting' || localStatus === 'paused'
   const canFinish = localStatus === 'in_progress'
   const isDone = ['completed', 'waiting_qc', 'ready_to_invoice', 'invoiced'].includes(localStatus)
+  const returnReason = wo.qc_required && (canFinish || localStatus === 'paused') &&
+    wo.quality_check?.status === 'rejected' ? wo.quality_check.rejection_reason?.trim() : null
 
   return (
     <div style={{
@@ -147,6 +149,18 @@ export default function MobileWOSimples({ wo }: Props) {
           {t('simple')} · {t(wo.qc_required ? 'withQc' : 'withoutQc')}
         </span>
       </div>
+
+      {returnReason && (
+        <section style={{ margin: '16px 20px 4px', padding: '12px 14px', borderRadius: 10, border: '1px solid #854515', background: '#2A1B11' }}>
+          <h2 style={{ margin: '0 0 8px', fontSize: 15, color: '#FFB680' }}>
+            {status('qc_rejected')}
+          </h2>
+          <div style={{ fontSize: 12, color: '#D8A98D' }}>{t('returnReason')}</div>
+          <p style={{ margin: '4px 0 0', fontSize: 14, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            {returnReason}
+          </p>
+        </section>
+      )}
 
       {/* Notes */}
       {wo.notes && (

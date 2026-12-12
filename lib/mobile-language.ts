@@ -43,6 +43,7 @@ const labels = {
   workOrder: ['Ordem de serviço', '作業指示', 'Work order'],
   caseNumber: ['Caso', '案件', 'Case'],
   notes: ['Observações', '備考', 'Notes'],
+  returnReason: ['Motivo da devolução', '差し戻し理由', 'Reason for return'],
   start: ['Iniciar reparo', '修理を開始', 'Start repair'],
   finish: ['Finalizar reparo', '修理を完了', 'Finish repair'],
   repairDone: ['Reparo concluído', '修理完了', 'Repair complete'],

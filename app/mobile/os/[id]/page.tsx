@@ -24,7 +24,7 @@ export default async function MobileWOPage({ params }: { params: Promise<{ id: s
 
   // ── Autorização: escritório → sempre autorizado; técnico → exige vínculo ativo ──
   if (OFFICE_PERFIS.has(perfil)) {
-    return <MobileWOSimples wo={wo} />
+    return <MobileWOSimples key={wo.status} wo={wo} />
   }
 
   if (perfil !== 'tecnico') notFound()
@@ -53,5 +53,5 @@ export default async function MobileWOPage({ params }: { params: Promise<{ id: s
     .maybeSingle()
   if (!member) notFound()
 
-  return <MobileWOSimples wo={wo} />
+  return <MobileWOSimples key={wo.status} wo={wo} />
 }
