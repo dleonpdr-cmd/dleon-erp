@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useAppLanguage } from '@/components/AppLanguage'
 import type { WorkOrderParaFaturar } from '@/app/api/payments/actions'
 import { criarFaturaWorkOrders } from '@/app/api/payments/actions'
 
@@ -21,9 +22,11 @@ const input: React.CSSProperties = {
 
 type Props = {
   workOrders: WorkOrderParaFaturar[]
+  failedToLoad: boolean
 }
 
-export default function WorkOrdersFaturarShell({ workOrders }: Props) {
+export default function WorkOrdersFaturarShell({ workOrders, failedToLoad }: Props) {
+  const { t, date, yen: fmt, error: translateError } = useAppLanguage()
   const [selected, setSelected]           = useState<Set<string>>(new Set())
   const [faturaModal, setFaturaModal]     = useState(false)
   const [valorTotal, setValorTotal]       = useState('')
@@ -32,8 +35,6 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
   const [msg, setMsg]                     = useState('')
   const [faturaId, setFaturaId]           = useState<string | null>(null)
   const [pending, startT]                 = useTransition()
-
-  const fmt = (n: number) => '¥' + n.toLocaleString('ja-JP')
 
   function flash(m: string, error = false) {
     setMsg((error ? '❌ ' : '✅ ') + m)
@@ -49,7 +50,7 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
   }
 
   function openFaturaModal() {
-    if (selected.size === 0) { flash('Selecione ao menos uma OS.', true); return }
+    if (selected.size === 0) { flash(t('invoiceNoSelection'), true); return }
     const selectedWOs = workOrders.filter(wo => selected.has(wo.id))
     const hasMissingAmount = selectedWOs.some(wo => wo.invoice_amount === null)
     const total = selectedWOs.reduce((sum, wo) => sum + (wo.invoice_amount ?? 0), 0)
@@ -66,14 +67,14 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
     // All selected WOs must belong to same customer
     const customerIds = new Set(selectedWOs.map(wo => wo.case.customer_id))
     if (customerIds.size > 1) {
-      flash('OS selecionadas pertencem a clientes diferentes. Fature separadamente.', true)
+      flash(t('invoiceMixedCustomers'), true)
       return
     }
 
     const customerId = selectedWOs[0].case.customer_id
     const valor = Number(valorTotal)
-    if (!valor || valor <= 0) { flash('Informe um valor válido.', true); return }
-    if (!dataVencimento) { flash('Informe a data de vencimento.', true); return }
+    if (!valor || valor <= 0) { flash(t('invoiceInvalidAmount'), true); return }
+    if (!dataVencimento) { flash(t('invoiceMissingDueDate'), true); return }
 
     startT(async () => {
       const r = await criarFaturaWorkOrders({
@@ -84,12 +85,12 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
         observacoes: observacoes || undefined,
       })
       if (r.error) {
-        flash(r.error, true)
+        flash(translateError(r.error), true)
       } else {
         setFaturaId(r.faturaId)
         setFaturaModal(false)
         setSelected(new Set())
-        flash(`Fatura criada com sucesso!`)
+        flash(t('invoiceSuccess'))
       }
     })
   }
@@ -102,12 +103,12 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
         <div>
-          <h2 style={{ fontSize: '15px', fontWeight: '500' }}>Fila de Faturamento — OS</h2>
-          <p style={{ fontSize: '12px', color: '#555', marginTop: '2px' }}>Ordens de serviço prontas para faturar</p>
+          <h2 style={{ fontSize: '15px', fontWeight: '500' }}>{t('invoiceQueueTitle')}</h2>
+          <p style={{ fontSize: '12px', color: '#555', marginTop: '2px' }}>{t('invoiceQueueSubtitle')}</p>
         </div>
         {selected.size > 0 && (
           <button onClick={openFaturaModal} style={btn('#1D9E75')}>
-            $ Faturar {selected.size} OS{selected.size > 1 ? 's' : ''}
+            {t(selected.size === 1 ? 'invoiceOne' : 'invoiceMany', { n: selected.size })}
           </button>
         )}
       </div>
@@ -127,16 +128,16 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
         {/* Header row */}
         <div style={{ display: 'grid', gridTemplateColumns: '32px 120px 1fr 110px 100px 90px', gap: '0', fontSize: '10px', color: '#555', borderBottom: '1px solid #1E1E1E', paddingBottom: '8px', marginBottom: '4px' }}>
           <span />
-          <span>OS</span>
-          <span>CLIENTE / VEÍCULO</span>
-          <span style={{ textAlign: 'right' }}>VALOR</span>
-          <span style={{ textAlign: 'center' }}>CONFERÊNCIA</span>
-          <span style={{ textAlign: 'right' }}>LIBERADO</span>
+          <span>{t('colWo')}</span>
+          <span>{t('invoiceCustomerVehicle')}</span>
+          <span style={{ textAlign: 'right' }}>{t('paymentColumnAmount')}</span>
+          <span style={{ textAlign: 'center' }}>{t('kpiConference')}</span>
+          <span style={{ textAlign: 'right' }}>{t('invoiceReleased')}</span>
         </div>
 
         {visible.length === 0 && (
           <div style={{ fontSize: '13px', color: '#555', padding: '20px 0', textAlign: 'center' }}>
-            Nenhuma OS aguardando faturamento.
+            {t(failedToLoad ? 'invoiceQueueError' : 'invoiceQueueEmpty')}
           </div>
         )}
 
@@ -176,13 +177,13 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
               {/* QC */}
               <span style={{ textAlign: 'center', fontSize: '11px' }}>
                 {wo.qc_required
-                  ? <span style={{ color: '#1D9E75' }}>✓ Conferido</span>
-                  : <span style={{ color: '#888' }}>Dispensado</span>}
+                  ? <span style={{ color: '#1D9E75' }}>{t('btnApprove')}</span>
+                  : <span style={{ color: '#888' }}>{t('confWaived')}</span>}
               </span>
               {/* Data */}
               <span suppressHydrationWarning style={{ fontSize: '11px', textAlign: 'right', color: '#555' }}>
                 {wo.ready_to_invoice_at
-                  ? new Date(wo.ready_to_invoice_at).toLocaleDateString('pt-BR')
+                  ? date(wo.ready_to_invoice_at)
                   : '—'}
               </span>
             </div>
@@ -193,35 +194,35 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
       {/* Fatura modal */}
       {faturaModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
-          <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '24px', width: '420px' }}>
-            <h3 style={{ fontSize: '15px', fontWeight: '500', marginBottom: '6px' }}>Criar fatura</h3>
+          <div style={{ background: '#141414', border: '1px solid #2A2A2A', borderRadius: '12px', padding: '24px', width: 'min(420px, calc(100vw - 32px))' }}>
+            <h3 style={{ fontSize: '15px', fontWeight: '500', marginBottom: '6px' }}>{t('invoiceCreate')}</h3>
             <p style={{ fontSize: '12px', color: '#888', marginBottom: '20px' }}>
-              {selected.size} OS selecionada{selected.size > 1 ? 's' : ''} ·{' '}
+              {t(selected.size === 1 ? 'invoiceSelectedOne' : 'invoiceSelectedMany', { n: selected.size })} ·{' '}
               {workOrders.find(w => selected.has(w.id))?.case.customer_name}
             </p>
 
             <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Valor total (¥) *</label>
+              <label htmlFor="invoice-total" style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('invoiceTotal')} *</label>
               <input
-                type="number" min="1" step="1"
+                id="invoice-total" type="number" min="1" step="1"
                 value={valorTotal}
                 onChange={e => setValorTotal(e.target.value)}
-                placeholder="Ex: 150000"
+                placeholder="150000"
                 style={input}
               />
             </div>
             <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Data de vencimento *</label>
+              <label htmlFor="invoice-due-date" style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('invoiceDueDate')} *</label>
               <input
-                type="date"
+                id="invoice-due-date" type="date"
                 value={dataVencimento}
                 onChange={e => setDataVencimento(e.target.value)}
                 style={input}
               />
             </div>
             <div style={{ marginBottom: '20px' }}>
-              <label style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>Observações (opcional)</label>
-              <textarea
+              <label htmlFor="invoice-notes" style={{ fontSize: '11px', color: '#555', display: 'block', marginBottom: '4px' }}>{t('invoiceNotes')}</label>
+              <textarea id="invoice-notes"
                 value={observacoes}
                 onChange={e => setObservacoes(e.target.value)}
                 rows={2}
@@ -230,13 +231,13 @@ export default function WorkOrdersFaturarShell({ workOrders }: Props) {
             </div>
 
             <div style={{ display: 'flex', gap: '8px' }}>
-              <button onClick={() => setFaturaModal(false)} style={btn('#2A2A2A', '#888')}>Cancelar</button>
+              <button onClick={() => setFaturaModal(false)} style={btn('#2A2A2A', '#888')}>{t('cancel')}</button>
               <button
                 onClick={handleFaturar}
                 disabled={pending || !valorTotal || !dataVencimento}
                 style={{ ...btn('#1D9E75'), flex: 1, opacity: pending ? 0.7 : 1 }}
               >
-                {pending ? 'Processando...' : '$ Emitir fatura'}
+                {pending ? t('invoiceProcessing') : t('invoiceIssue')}
               </button>
             </div>
           </div>

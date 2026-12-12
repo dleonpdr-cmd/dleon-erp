@@ -132,6 +132,43 @@ const labels = {
   flashQcApproved:['QC aprovado! OS concluída.', 'QCを承認しました。作業指示は完了です。', 'QC approved! Work order completed.'],
   flashQcRejected:['QC reprovado.', 'QCを差し戻しました。', 'QC rejected.'],
   flashTechAdded: ['{name} adicionado.', '{name} を追加しました。', '{name} added.'],
+
+  // Pagamentos
+  paymentsTitle: ['Pagamentos dos clientes', '顧客からの入金', 'Customer payments'],
+  paymentsSubtitle: ['Recebimentos por caso', '案件ごとの入金状況', 'Receipts by case'],
+  paymentBilled: ['Total faturado', '請求総額', 'Total invoiced'],
+  paymentReceived: ['Total recebido', '入金総額', 'Total received'],
+  paymentBalance: ['Saldo pendente', '未収残高', 'Outstanding balance'],
+  paymentPaid: ['Pago', '入金済み', 'Paid'],
+  paymentPartial: ['Parcial', '一部入金', 'Partially paid'],
+  paymentPending: ['Aguardando', '入金待ち', 'Awaiting payment'],
+  paymentOverdue: ['Atrasado', '支払期限超過', 'Overdue'],
+  paymentColumnCase: ['Caso', '案件', 'Case'],
+  paymentColumnAmount: ['Valor', '金額', 'Amount'],
+  paymentColumnReceived: ['Recebido', '入金額', 'Received'],
+  paymentColumnBalance: ['Saldo', '残高', 'Balance'],
+  paymentEmpty: ['Nenhum caso encontrado.', '案件が見つかりません。', 'No cases found.'],
+  invoiceQueueTitle: ['Fila de faturamento — OS', '請求待ちの作業指示', 'Work order billing queue'],
+  invoiceQueueSubtitle: ['Ordens de serviço prontas para faturar', '請求準備が完了した作業指示', 'Work orders ready to invoice'],
+  invoiceQueueEmpty: ['Nenhuma OS aguardando faturamento.', '請求待ちの作業指示はありません。', 'No work orders awaiting billing.'],
+  invoiceQueueError: ['Não foi possível carregar a fila de faturamento.', '請求待ち一覧を読み込めませんでした。', 'Could not load the billing queue.'],
+  invoiceCustomerVehicle: ['Cliente / veículo', '顧客・車両', 'Customer / vehicle'],
+  invoiceReleased: ['Liberado', '請求準備日', 'Released'],
+  invoiceOne: ['Faturar {n} OS', '{n}件の請求書を作成', 'Invoice {n} work order'],
+  invoiceMany: ['Faturar {n} OSs', '{n}件の請求書を作成', 'Invoice {n} work orders'],
+  invoiceSelectedOne: ['{n} OS selecionada', '{n}件を選択中', '{n} work order selected'],
+  invoiceSelectedMany: ['{n} OSs selecionadas', '{n}件を選択中', '{n} work orders selected'],
+  invoiceCreate: ['Criar fatura', '請求書を作成', 'Create invoice'],
+  invoiceTotal: ['Valor total (¥)', '合計金額（円）', 'Total amount (¥)'],
+  invoiceDueDate: ['Data de vencimento', '支払期限', 'Due date'],
+  invoiceNotes: ['Observações (opcional)', '備考（任意）', 'Notes (optional)'],
+  invoiceIssue: ['Emitir fatura', '請求書を発行', 'Issue invoice'],
+  invoiceProcessing: ['Processando…', '処理中…', 'Processing…'],
+  invoiceNoSelection: ['Selecione ao menos uma OS.', '作業指示を1件以上選択してください。', 'Select at least one work order.'],
+  invoiceMixedCustomers: ['As OS pertencem a clientes diferentes. Fature separadamente.', '異なる顧客の作業指示は、顧客ごとに請求してください。', 'These work orders belong to different customers. Invoice them separately.'],
+  invoiceInvalidAmount: ['Informe um valor maior que zero.', '0円より大きい金額を入力してください。', 'Enter an amount greater than zero.'],
+  invoiceMissingDueDate: ['Informe a data de vencimento.', '支払期限を入力してください。', 'Enter a due date.'],
+  invoiceSuccess: ['Fatura criada com sucesso!', '請求書を作成しました。', 'Invoice created successfully!'],
 } satisfies Record<string, [string, string, string]>
 
 export type OfficeKey = keyof typeof labels
@@ -205,6 +242,17 @@ const errors: Array<[string, [string, string, string]]> = [
   ['OS não está aguardando conferência', ['OS não está aguardando conferência', '作業指示は検査待ちではありません', 'Work order is not awaiting inspection']],
   ['Conferência simples disponível apenas', ['Conferência simples disponível apenas em OS no modo simples. Use o QC completo.', '簡易検査はシンプルモードの作業指示のみです。通常のQCを使ってください。', 'Simple inspection is only for simple-mode work orders. Use the full QC.']],
   ['Devolução simples disponível apenas', ['Devolução simples disponível apenas em OS no modo simples.', '簡易差し戻しはシンプルモードの作業指示のみです。', 'Simple return is only for simple-mode work orders.']],
+  ['Acesso negado: somente financeiro ou admin podem faturar', ['Apenas o financeiro ou um administrador pode emitir faturas.', '請求書を発行できるのは経理担当者または管理者のみです。', 'Only finance staff or administrators can issue invoices.']],
+  ['Nenhuma OS selecionada', ['Selecione ao menos uma OS.', '作業指示を1件以上選択してください。', 'Select at least one work order.']],
+  ['Lista de OS vazia', ['Selecione ao menos uma OS.', '作業指示を1件以上選択してください。', 'Select at least one work order.']],
+  ['Valor da fatura deve ser maior que zero', ['O valor da fatura deve ser maior que zero.', '請求金額は0円より大きくしてください。', 'The invoice amount must be greater than zero.']],
+  ['Valor deve ser maior que zero', ['O valor da fatura deve ser maior que zero.', '請求金額は0円より大きくしてください。', 'The invoice amount must be greater than zero.']],
+  ['Cliente não encontrado', ['Cliente não encontrado.', '顧客が見つかりません。', 'Customer not found.']],
+  ['Lista contém', ['A seleção contém ordens de serviço duplicadas.', '選択した作業指示に重複があります。', 'The selection contains duplicate work orders.']],
+  ['OS inelegíveis:', ['Algumas ordens não estão disponíveis para faturamento. Atualize a fila e selecione novamente.', '請求できない作業指示があります。一覧を更新して、もう一度選択してください。', 'Some work orders cannot be invoiced. Refresh the queue and select again.']],
+  ['OS pertencem a clientes distintos', ['As OS pertencem a clientes diferentes. Fature separadamente.', '異なる顧客の作業指示は、顧客ごとに請求してください。', 'These work orders belong to different customers. Invoice them separately.']],
+  ['Cliente informado não corresponde ao cliente das OS', ['O cliente informado não corresponde ao da ordem de serviço.', '指定した顧客が作業指示の顧客と一致しません。', 'The selected customer does not match the work orders.']],
+
 ]
 
 const index = { pt: 0, ja: 1, en: 2 } as const
@@ -234,6 +282,8 @@ export function officeCopy(language: AppLanguage) {
       const hit = errors.find(([prefix]) => message === prefix || message.startsWith(prefix))
       return hit ? hit[1][pos] : message
     },
+    yen: (value: number) => '¥' + value.toLocaleString(tag),
+    date: (iso: string) => new Date(iso).toLocaleDateString(tag, { timeZone: 'Asia/Tokyo' }),
     dateTime: (iso: string) =>
       new Date(iso).toLocaleString(tag, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
     time: (iso: string) =>

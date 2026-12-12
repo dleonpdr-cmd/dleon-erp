@@ -2,14 +2,19 @@ import { redirect } from 'next/navigation'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import Link from 'next/link'
 import AppShell from '@/components/AppShell'
+import { accountLanguage } from '@/lib/app-language'
+import { officeCopy, type OfficeKey } from '@/lib/office-language'
 import { getAllPaymentSummaries, listarWorkOrdersParaFaturar } from '@/app/api/payments/actions'
 import WorkOrdersFaturarShell from '@/components/pagamentos/WorkOrdersFaturarShell'
 
-const STATUS_LABEL: Record<string, string> = {
-  pending: '🔴 Aguardando',
-  partial: '🟡 Parcial',
-  paid:    '🟢 Pago',
-  overdue: '🔺 Atrasado',
+const STATUS_LABEL: Partial<Record<string, OfficeKey>> = {
+  pending: 'paymentPending',
+  partial: 'paymentPartial',
+  paid: 'paymentPaid',
+  overdue: 'paymentOverdue',
+}
+const STATUS_ICON: Partial<Record<string, string>> = {
+  pending: '🔴', partial: '🟡', paid: '🟢', overdue: '🔺',
 }
 const STATUS_COLOR: Record<string, string> = {
   pending: '#888',
@@ -23,12 +28,13 @@ export default async function PagamentosPage() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const [summaries, { data: workOrdersFila }] = await Promise.all([
+  const [summaries, { data: workOrdersFila, error: queueError }] = await Promise.all([
     getAllPaymentSummaries(),
     listarWorkOrdersParaFaturar(),
   ])
 
-  const fmt = (n: number) => '¥' + n.toLocaleString('ja-JP')
+  const language = accountLanguage(user)
+  const { t, yen: fmt } = officeCopy(language)
 
   const totalGeral    = summaries.reduce((s, c) => s + c.total_amount, 0)
   const recebidoGeral = summaries.reduce((s, c) => s + c.received, 0)
@@ -43,18 +49,18 @@ export default async function PagamentosPage() {
   }
 
   return (
-    <AppShell userEmail={user.email}>
+    <AppShell userEmail={user.email} language={language}>
       <div style={{ marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '18px', fontWeight: '500' }}>Pagamentos dos Clientes</h1>
-        <p style={{ fontSize: '12px', color: '#555', marginTop: '4px' }}>Recebimentos por caso</p>
+        <h1 style={{ fontSize: '18px', fontWeight: '500' }}>{t('paymentsTitle')}</h1>
+        <p style={{ fontSize: '12px', color: '#555', marginTop: '4px' }}>{t('paymentsSubtitle')}</p>
       </div>
 
       {/* KPIs globais */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '16px' }}>
         {[
-          { label: 'Total faturado',  value: fmt(totalGeral),    color: '#F0EEE9' },
-          { label: 'Total recebido',  value: fmt(recebidoGeral), color: '#1D9E75' },
-          { label: 'Saldo pendente',  value: fmt(saldoGeral),    color: saldoGeral > 0 ? '#FF6B00' : '#1D9E75' },
+          { label: t('paymentBilled'),  value: fmt(totalGeral),    color: '#F0EEE9' },
+          { label: t('paymentReceived'),  value: fmt(recebidoGeral), color: '#1D9E75' },
+          { label: t('paymentBalance'),  value: fmt(saldoGeral),    color: saldoGeral > 0 ? '#FF6B00' : '#1D9E75' },
         ].map(k => (
           <div key={k.label} style={card}>
             <div style={{ fontSize: '10px', color: '#555', marginBottom: '6px' }}>{k.label}</div>
@@ -66,9 +72,9 @@ export default async function PagamentosPage() {
       {/* Status counts */}
       <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
         {[
-          { label: `${qtyPaid} Pagos`,        color: '#1D9E75' },
-          { label: `${qtyPartial} Parciais`,  color: '#FFB800' },
-          { label: `${qtyPending} Pendentes`, color: '#888' },
+          { label: `${qtyPaid} · ${t('paymentPaid')}`,        color: '#1D9E75' },
+          { label: `${qtyPartial} · ${t('paymentPartial')}`,  color: '#FFB800' },
+          { label: `${qtyPending} · ${t('paymentPending')}`, color: '#888' },
         ].map(b => (
           <span key={b.label} style={{ fontSize: '12px', padding: '4px 12px', borderRadius: '10px', background: `${b.color}22`, color: b.color, fontWeight: '500' }}>
             {b.label}
@@ -79,16 +85,16 @@ export default async function PagamentosPage() {
       {/* Tabela */}
       <div style={card}>
         <div style={{ display: 'grid', gridTemplateColumns: '130px 1fr 110px 110px 110px 100px', gap: '0', fontSize: '10px', color: '#555', borderBottom: '1px solid #1E1E1E', paddingBottom: '8px', marginBottom: '4px' }}>
-          <span>CASO</span>
-          <span>CLIENTE</span>
-          <span style={{ textAlign: 'right' }}>VALOR</span>
-          <span style={{ textAlign: 'right' }}>RECEBIDO</span>
-          <span style={{ textAlign: 'right' }}>SALDO</span>
-          <span style={{ textAlign: 'right' }}>STATUS</span>
+          <span>{t('paymentColumnCase')}</span>
+          <span>{t('colCustomer')}</span>
+          <span style={{ textAlign: 'right' }}>{t('paymentColumnAmount')}</span>
+          <span style={{ textAlign: 'right' }}>{t('paymentColumnReceived')}</span>
+          <span style={{ textAlign: 'right' }}>{t('paymentColumnBalance')}</span>
+          <span style={{ textAlign: 'right' }}>{t('colStatus')}</span>
         </div>
 
         {summaries.length === 0 && (
-          <div style={{ fontSize: '13px', color: '#555', padding: '20px 0', textAlign: 'center' }}>Nenhum caso encontrado.</div>
+          <div style={{ fontSize: '13px', color: '#555', padding: '20px 0', textAlign: 'center' }}>{t('paymentEmpty')}</div>
         )}
 
         {summaries.map(c => (
@@ -100,14 +106,14 @@ export default async function PagamentosPage() {
             <span style={{ fontSize: '13px', textAlign: 'right', color: c.balance > 0 ? '#FF6B00' : '#1D9E75' }}>{fmt(c.balance)}</span>
             <span style={{ textAlign: 'right' }}>
               <span style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '8px', background: `${STATUS_COLOR[c.payment_status] ?? '#888'}22`, color: STATUS_COLOR[c.payment_status] ?? '#888', whiteSpace: 'nowrap' }}>
-                {STATUS_LABEL[c.payment_status] ?? c.payment_status}
+                {STATUS_LABEL[c.payment_status] ? `${STATUS_ICON[c.payment_status]} ${t(STATUS_LABEL[c.payment_status]!)}` : c.payment_status}
               </span>
             </span>
           </Link>
         ))}
       </div>
       {/* Fila de OS para faturar (modo simples) */}
-      <WorkOrdersFaturarShell workOrders={workOrdersFila ?? []} />
+      <WorkOrdersFaturarShell workOrders={workOrdersFila} failedToLoad={Boolean(queueError)} />
     </AppShell>
   )
 }
