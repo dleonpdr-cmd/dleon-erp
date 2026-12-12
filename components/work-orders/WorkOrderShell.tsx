@@ -338,8 +338,8 @@ export default function WorkOrderShell({ workOrder: initial, technicians, canRev
         {wo.status === 'completed' && (
           <button onClick={handleReadyToInvoice} disabled={pending} style={btn('#1D9E75')}>{t('btnReady')}</button>
         )}
-        {wo.status === 'ready_to_invoice' && wo.document_id && (
-          <a href={`/estimativas/${wo.document_id}`} style={{ ...btn('#1D9E75'), display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>
+        {wo.status === 'ready_to_invoice' && (
+          <a href={`/pagamentos?wo=${wo.id}#fila-faturamento`} style={{ ...btn('#1D9E75'), display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>
             {t('btnCreateInvoice')}
           </a>
         )}

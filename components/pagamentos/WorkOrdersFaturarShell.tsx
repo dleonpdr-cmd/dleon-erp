@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { useAppLanguage } from '@/components/AppLanguage'
 import type { WorkOrderParaFaturar } from '@/app/api/payments/actions'
 import { criarFaturaWorkOrders } from '@/app/api/payments/actions'
@@ -23,9 +23,10 @@ const input: React.CSSProperties = {
 type Props = {
   workOrders: WorkOrderParaFaturar[]
   failedToLoad: boolean
+  highlightWoId?: string | null
 }
 
-export default function WorkOrdersFaturarShell({ workOrders, failedToLoad }: Props) {
+export default function WorkOrdersFaturarShell({ workOrders, failedToLoad, highlightWoId = null }: Props) {
   const { t, date, yen: fmt, error: translateError } = useAppLanguage()
   const [selected, setSelected]           = useState<Set<string>>(new Set())
   const [faturaModal, setFaturaModal]     = useState(false)
@@ -35,6 +36,12 @@ export default function WorkOrdersFaturarShell({ workOrders, failedToLoad }: Pro
   const [msg, setMsg]                     = useState('')
   const [faturaId, setFaturaId]           = useState<string | null>(null)
   const [pending, startT]                 = useTransition()
+
+  // Vindo do botão "Ir para faturamento" da OS: rola até a OS de origem.
+  useEffect(() => {
+    if (!highlightWoId) return
+    document.getElementById(`wo-row-${highlightWoId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [highlightWoId])
 
   function flash(m: string, error = false) {
     setMsg((error ? '❌ ' : '✅ ') + m)
@@ -99,7 +106,7 @@ export default function WorkOrdersFaturarShell({ workOrders, failedToLoad }: Pro
   const visible = workOrders.filter(wo => !faturaId || !selected.has(wo.id))
 
   return (
-    <div style={{ marginTop: '32px' }}>
+    <div id="fila-faturamento" style={{ marginTop: '32px', scrollMarginTop: '16px' }}>
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
         <div>
@@ -143,15 +150,20 @@ export default function WorkOrdersFaturarShell({ workOrders, failedToLoad }: Pro
 
         {visible.map(wo => {
           const sel = selected.has(wo.id)
+          const highlighted = wo.id === highlightWoId
           return (
             <div
               key={wo.id}
+              id={`wo-row-${wo.id}`}
+              data-highlighted={highlighted ? 'true' : undefined}
               onClick={() => toggleSelect(wo.id)}
               style={{
                 display: 'grid', gridTemplateColumns: '32px 120px 1fr 110px 100px 90px',
-                gap: '0', padding: '10px 0', borderBottom: '1px solid #1A1A1A',
+                gap: '0', padding: '10px 8px', borderBottom: '1px solid #1A1A1A',
                 alignItems: 'center', cursor: 'pointer',
-                background: sel ? 'rgba(29,158,117,0.05)' : 'transparent',
+                background: sel ? 'rgba(29,158,117,0.05)' : highlighted ? 'rgba(255,107,0,0.08)' : 'transparent',
+                outline: highlighted ? '1px solid #FF6B00' : 'none',
+                borderRadius: highlighted ? '6px' : 0,
               }}
             >
               {/* Checkbox */}
@@ -162,7 +174,14 @@ export default function WorkOrdersFaturarShell({ workOrders, failedToLoad }: Pro
                 flexShrink: 0,
               }} />
               {/* OS number */}
-              <span style={{ fontFamily: 'monospace', fontSize: '12px', color: '#FF6B00' }}>{wo.wo_number}</span>
+              <span style={{ fontFamily: 'monospace', fontSize: '12px', color: '#FF6B00' }}>
+                {wo.wo_number}
+                {highlighted && (
+                  <span style={{ display: 'block', fontFamily: 'inherit', fontSize: '9px', color: '#FF6B00', opacity: 0.85 }}>
+                    {t('invoiceFromWo')}
+                  </span>
+                )}
+              </span>
               {/* Cliente / veículo */}
               <div>
                 <div style={{ fontSize: '13px', color: '#F0EEE9' }}>{wo.case.customer_name}</div>

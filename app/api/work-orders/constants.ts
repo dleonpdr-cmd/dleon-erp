@@ -102,7 +102,7 @@ export function getNextAction(wo: {
     case 'completed':
       return { label: 'Marcar como pronto para faturar', action: 'invoice', key: 'nextReady', count: 0 }
     case 'ready_to_invoice':
-      return { label: 'Criar 請求書', action: 'create_invoice', key: 'nextInvoice', count: 0 }
+      return { label: 'Ir para faturamento', action: 'create_invoice', key: 'nextInvoice', count: 0 }
     default:
       return { label: '—', action: 'none', key: null, count: 0 }
   }

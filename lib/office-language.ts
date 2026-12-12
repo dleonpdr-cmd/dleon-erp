@@ -52,7 +52,7 @@ const labels = {
   nextFixPanels:  ['Corrigir {n} painel(is)', '{n} パネルを修正', 'Fix {n} panel(s)'],
   nextReturn:     ['Retornar para reparo', '修理に戻す', 'Return to repair'],
   nextReady:      ['Marcar como pronto para faturar', '請求準備完了にする', 'Mark as ready to invoice'],
-  nextInvoice:    ['Criar fatura', '請求書を作成', 'Create invoice'],
+  nextInvoice:    ['Ir para faturamento', '請求へ移動', 'Go to billing'],
   modeSimple:     ['Modo Simples', 'シンプルモード', 'Simple mode'],
   modeDetailed:   ['Modo Detalhado', '詳細モード', 'Detailed mode'],
 
@@ -78,7 +78,8 @@ const labels = {
   btnStartQc:     ['🔍 Iniciar QC', '🔍 QCを開始', '🔍 Start QC'],
   btnReturnRepair:['↩ Retornar para reparo', '↩ 修理に戻す', '↩ Return to repair'],
   btnReady:       ['$ Marcar pronto para faturar', '$ 請求準備完了にする', '$ Mark ready to invoice'],
-  btnCreateInvoice:['Criar fatura →', '請求書を作成 →', 'Create invoice →'],
+  btnCreateInvoice:['Ir para faturamento →', '請求へ移動 →', 'Go to billing →'],
+  invoiceFromWo:  ['OS de origem', '元の作業指示', 'Source work order'],
   btnAddTech:     ['+ Técnico', '+ 技術者', '+ Technician'],
   cancel:         ['Cancelar', 'キャンセル', 'Cancel'],
   add:            ['Adicionar', '追加', 'Add'],

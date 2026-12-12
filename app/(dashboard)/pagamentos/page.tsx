@@ -23,7 +23,13 @@ const STATUS_COLOR: Record<string, string> = {
   overdue: '#ef4444',
 }
 
-export default async function PagamentosPage() {
+export default async function PagamentosPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ wo?: string | string[] }>
+}) {
+  const woParam = (await searchParams)?.wo
+  const highlightWoId = typeof woParam === 'string' && /^[0-9a-f-]{36}$/i.test(woParam) ? woParam : null
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
@@ -113,7 +119,7 @@ export default async function PagamentosPage() {
         ))}
       </div>
       {/* Fila de OS para faturar (modo simples) */}
-      <WorkOrdersFaturarShell workOrders={workOrdersFila} failedToLoad={Boolean(queueError)} />
+      <WorkOrdersFaturarShell workOrders={workOrdersFila} failedToLoad={Boolean(queueError)} highlightWoId={highlightWoId} />
     </AppShell>
   )
 }
