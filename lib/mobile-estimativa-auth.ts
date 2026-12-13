@@ -32,6 +32,23 @@ export type EstimativaAuthError = {
 
 export type EstimativaAuthResult = EstimativaAuthOk | EstimativaAuthError
 
+/** Técnico logado é membro ativo da operação e tem 'can_create_individual_estimate'. */
+export async function canCreateEstimateInOperation(operationId: string): Promise<boolean> {
+  const supabase = await createSupabaseServerClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return false
+  const { data: tech } = await supabase.from('technicians').select('id').eq('user_id', user.id).single()
+  if (!tech) return false
+  const { data: member } = await supabase
+    .from('operation_members').select('id')
+    .eq('technician_id', tech.id).eq('operation_id', operationId).is('left_at', null).maybeSingle()
+  if (!member) return false
+  const { data: perm } = await supabase
+    .from('technician_permissions').select('permission')
+    .eq('technician_id', tech.id).eq('permission', 'can_create_individual_estimate').maybeSingle()
+  return !!perm
+}
+
 export async function checkEstimativaAccess(
   documentId: string,
 ): Promise<EstimativaAuthResult> {

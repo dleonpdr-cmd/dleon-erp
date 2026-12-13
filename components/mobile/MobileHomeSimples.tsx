@@ -12,6 +12,8 @@ import { WO_STATUS_COLOR } from '@/app/api/work-orders/constants'
 type Props = {
   ctx: CurrentTechnicianContext
   queue: SimpleWOQueueItem[]
+  /** Técnico com permissão de avaliação individual nesta operação (calculado no servidor) */
+  canCreateEstimate?: boolean
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -40,7 +42,7 @@ function StatusDot({ status }: { status: string }) {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export default function MobileHomeSimples({ ctx, queue }: Props) {
+export default function MobileHomeSimples({ ctx, queue, canCreateEstimate = false }: Props) {
   const { t, status } = useMobileLanguage()
   const [query, setQuery] = useState('')
 
@@ -97,6 +99,17 @@ export default function MobileHomeSimples({ ctx, queue }: Props) {
           <Link href="/mobile/profile" style={{ color: '#FF8B40', padding: '8px 0', fontSize: 13 }}>{t('profile')}</Link>
         </div>
       </div>
+
+      {canCreateEstimate && (
+        <div style={{ padding: '12px 20px 0' }}>
+          <Link
+            href="/mobile/estimativa/nova"
+            style={{ display: 'block', textAlign: 'center', background: '#FF6B00', color: '#fff', borderRadius: 10, padding: '13px', fontSize: 15, fontWeight: 600, textDecoration: 'none', minHeight: 20 }}
+          >
+            + {t('newEvaluation')}
+          </Link>
+        </div>
+      )}
 
       {/* Busca por placa */}
       <div style={{ padding: '12px 20px', borderBottom: '1px solid #1A1A1A' }}>

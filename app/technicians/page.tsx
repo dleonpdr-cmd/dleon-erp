@@ -34,7 +34,7 @@ export default async function TechniciansPage() {
               <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: 'rgba(255,107,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: '600', color: '#FF6B00', flexShrink: 0 }}>
                 {t.name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
               </div>
-              <span style={{ fontSize: '13px', fontWeight: '500' }}>{t.name}</span>
+              <Link href={`/technicians/${t.id}`} style={{ fontSize: '13px', fontWeight: '500', color: 'inherit', textDecoration: 'none' }}>{t.name}</Link>
             </div>
             <span style={{ fontSize: '12px', color: '#888' }}>{t.role ?? '—'}</span>
             <span style={{ fontSize: '12px', color: '#888' }}>{t.region ?? '—'}</span>

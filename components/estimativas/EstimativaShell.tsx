@@ -332,6 +332,7 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
   const [items,      setItems]      = useState<DocItem[]>(initItems)
   const [meta,       setMeta]       = useState<Record<string, string>>(initMeta)
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved')
+  const closedRef = useRef(false)
   const [docStatus,  setDocStatus]  = useState<string>(doc.doc_status)
 
   // Novo fluxo
@@ -397,6 +398,8 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
     const res = await salvarRascunhoAction(doc.id, {
       subject: s, notes: n, conditions: c, items: its, ...m,
     })
+    // Se o orçamento foi emitido enquanto o salvamento estava em andamento, ignora o resultado
+    if (closedRef.current) return
     setSaveStatus(res.error ? 'error' : 'saved')
   }, [doc.id])
 
@@ -455,10 +458,14 @@ export default function EstimativaShell({ doc, items: initItems, customer, vehic
 
   async function handleEmit() {
     setEmitting(true); setMsg('')
+    // Cancela autosave pendente: o rascunho será fechado pela emissão
+    if (timer.current) clearTimeout(timer.current)
+    closedRef.current = true
     const res = await emitirEstimativaAction(doc.id)
     setEmitting(false)
-    if (res.error) { setMsg('Erro: ' + res.error); return }
+    if (res.error) { closedRef.current = false; setMsg('Erro: ' + res.error); return }
     setIssuedAt(res.issuedAt ?? null)
+    setSaveStatus('saved')
     setDocStatus('issued'); setMsg('発行しました！')
   }
 

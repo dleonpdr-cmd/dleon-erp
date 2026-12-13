@@ -160,7 +160,31 @@ export async function salvarRascunhoAction(
     vehicle_accident: payload.vehicle_accident,
   }
 
-  const { error } = await supabase
+  // Em revisão/precificação/aprovado o conteúdo econômico (totais e itens) é protegido
+  // por trigger e só muda pelas funções de precificação. O autosave salva só os textos.
+  const { data: cur } = await supabase
+    .from('documents').select('approval_status').eq('id', docId).maybeSingle()
+  if (cur && ['submitted', 'pricing_pending', 'approved'].includes((cur as any).approval_status)) {
+    const { data: textOnly, error: textErr } = await supabase
+      .from('documents')
+      .update({
+        subject: payload.subject,
+        notes: payload.notes,
+        conditions: payload.conditions,
+        snapshot: { meta },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', docId)
+      .eq('doc_status', 'draft')
+      .select('id, subtotal, tax_amount, total_amount')
+    if (textErr) return { error: textErr.message }
+    const row: any = textOnly?.[0]
+    return row
+      ? { error: null, subtotal: row.subtotal, taxAmount: row.tax_amount, total: row.total_amount }
+      : { error: null, skipped: true as const }
+  }
+
+  const { data: updated, error } = await supabase
     .from('documents')
     .update({
       subject: payload.subject,
@@ -174,8 +198,13 @@ export async function salvarRascunhoAction(
     })
     .eq('id', docId)
     .eq('doc_status', 'draft')
+    .select('id')
 
   if (error) return { error: error.message }
+
+  // Documento já emitido/fechado: não há rascunho para salvar. Não mexe nos itens
+  // (antes, o autosave atrasado apagava e recriava os itens de orçamentos emitidos).
+  if (!updated || updated.length === 0) return { error: null, skipped: true as const }
 
   if (payload.items !== undefined) {
     await supabase.from('document_items').delete().eq('document_id', docId)
@@ -195,6 +224,9 @@ export async function salvarRascunhoAction(
         source_type: it.source_type ?? 'manual',
         original_price: it.original_price,
         notes: it.notes,
+        // Preserva o que o técnico registrou no celular (antes o autosave zerava esses campos)
+        damage_level: it.damage_level ?? null,
+        press_line: it.press_line ?? false,
       }))
       await supabase.from('document_items').insert(rows)
     }
@@ -429,6 +461,24 @@ export async function createMobileIndividualEstimate(
     return { error: 'Sem permissão para criar avaliação nesta operação' }
   }
 
+  // O caso precisa pertencer à mesma operação; reaproveita rascunho existente do mesmo técnico
+  let caseCustomerId: string | null = null
+  let caseVehicleId: string | null = null
+  if (caseId) {
+    const { data: caseRow } = await supabase
+      .from('cases').select('id, customer_id, vehicle_id').eq('id', caseId).eq('operation_id', operationId).maybeSingle()
+    if (!caseRow) return { error: 'Caso não pertence a esta operação' }
+    caseCustomerId = (caseRow as any).customer_id ?? null
+    caseVehicleId  = (caseRow as any).vehicle_id ?? null
+
+    const { data: openDraft } = await supabase
+      .from('documents').select('id')
+      .eq('case_id', caseId).eq('doc_type', 'estimate').eq('pricing_delegated', true)
+      .eq('approval_status', 'draft').eq('created_by', user.id)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (openDraft) return { documentId: openDraft.id }
+  }
+
   // Gerar número do documento
   const { count } = await supabase
     .from('documents')
@@ -450,6 +500,8 @@ export async function createMobileIndividualEstimate(
       estimate_type:     'individual',
       operation_id:      operationId,
       case_id:           caseId ?? null,
+      customer_id:       caseCustomerId,  // cliente/carro do caso aparecem no orçamento
+      vehicle_id:        caseVehicleId,
       pricing_delegated: true,            // ★ novo fluxo: admin precifica
       subject:           '車両状態確認 — 見積依頼',
       tax_rate:          0.10,

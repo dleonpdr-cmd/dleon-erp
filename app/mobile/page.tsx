@@ -3,6 +3,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { resolveCurrentTechnician, getMyOperations } from '@/app/api/roles/actions'
 import { getOperationQueue, getOperationStepCounts } from '@/app/api/workflow/actions'
 import { getSimpleWOQueue } from '@/app/api/work-orders/actions'
+import { canCreateEstimateInOperation } from '@/lib/mobile-estimativa-auth'
 import MobileSetup from '@/components/mobile/MobileSetup'
 import MobileHomePDR from '@/components/mobile/MobileHomePDR'
 import MobileHomeInspector from '@/components/mobile/MobileHomeInspector'
@@ -39,7 +40,8 @@ export default async function MobilePage() {
   // Modo simples: mostrar fila de WOs em vez do workflow por etapas
   if (opData?.tracking_mode === 'simple') {
     const woQueue = await getSimpleWOQueue(ctx.operationId)
-    return <MobileHomeSimples ctx={ctx} queue={woQueue} />
+    const canCreateEstimate = await canCreateEstimateInOperation(ctx.operationId)
+    return <MobileHomeSimples ctx={ctx} queue={woQueue} canCreateEstimate={canCreateEstimate} />
   }
 
   // Com contexto → carregar fila da operação (modo detalhado)
