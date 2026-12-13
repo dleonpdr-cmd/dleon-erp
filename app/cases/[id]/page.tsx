@@ -55,6 +55,21 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
     opTemplateId ? getWorkflowSteps(opTemplateId) : Promise.resolve([]),
   ])
 
+  // Peças (PDR) de cada orçamento do caso, para conferir ao criar a OS
+  const estimateItemsByDoc: Record<string, any[]> = {}
+  const estimateIds = (estimativas ?? []).map((d: any) => d.id)
+  if (estimateIds.length > 0) {
+    const { data: estItems } = await supabase
+      .from('document_items')
+      .select('id, document_id, part_id, part_label, dent_count, subtotal, section, item_type, sort_order')
+      .in('document_id', estimateIds)
+      .order('sort_order')
+    for (const it of estItems ?? []) {
+      if (it.section !== 'pdr' && it.item_type !== 'pdr_repair') continue
+      ;(estimateItemsByDoc[it.document_id] ??= []).push(it)
+    }
+  }
+
   // Operação atual do caso
   const caseOp: any = caseOp0
   const currentOperation = caseOp ? {
@@ -211,7 +226,16 @@ export default async function CaseDetailPage({ params }: { params: Promise<{ id:
           <div style={{ fontSize: '12px', fontWeight: '500', color: '#555' }}>ORDEM DE SERVIÇO</div>
           {workOrder
             ? <Link href={`/work-orders/${workOrder.id}`} style={{ fontSize: '12px', color: '#FF6B00', textDecoration: 'none' }}>Abrir OS →</Link>
-            : <CreateOSBtn caseId={c.id} documents={(estimativas ?? []) as any} technicians={techsRes.data ?? []} />
+            : <CreateOSBtn
+                caseId={c.id}
+                vehicleLabel={c.vehicles
+                  ? `${c.vehicles.year ?? ''} ${c.vehicles.make ?? ''} ${c.vehicles.model ?? ''}${c.vehicles.plate ? ` · ${c.vehicles.plate}` : ''}`.trim()
+                  : '—'}
+                documents={(estimativas ?? []).map((d: any) => ({ ...d, items: estimateItemsByDoc[d.id] ?? [] }))}
+                caseParts={(parts ?? []) as any}
+                technicians={techsRes.data ?? []}
+                defaultTechnicianId={(caseTechs ?? [])[0]?.technician_id ?? undefined}
+              />
           }
         </div>
         {workOrder ? (

@@ -56,6 +56,9 @@ type Props = {
 
 export default function WorkOrderShell({ workOrder: initial, technicians, canReview = false }: Props) {
   const [wo, setWo]         = useState<WorkOrder>(initial)
+  // Peça criada sem preço (OS sem orçamento): mostrar "A definir"; zero informado continua ¥0
+  const priceTbd = (partId: string) =>
+    Array.isArray(wo.items_snapshot) && wo.items_snapshot.some((s: any) => s?.price_tbd === true && s.part_id === partId)
   const { language, t, status, itemStatus, pauseReason: pauseReasonLabel, qcCheck, event, error: translateError, dateTime, time } = useAppLanguage()
   const [msg, setMsg]       = useState<{ text: string; error: boolean } | null>(null)
   const [pending, startT]   = useTransition()
@@ -358,7 +361,7 @@ export default function WorkOrderShell({ workOrder: initial, technicians, canRev
             <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '1fr 80px 90px 140px', gap: '10px', alignItems: 'center', padding: '10px 0', borderBottom: '1px solid #1A1A1A' }}>
               <div>
                 <div style={{ fontSize: '13px', fontWeight: '500' }}>{item.part_label}</div>
-                <div style={{ fontSize: '11px', color: '#555' }}>{t('dents', { n: item.dent_count })} · ¥{Number(item.subtotal).toLocaleString('ja-JP')}</div>
+                <div style={{ fontSize: '11px', color: '#555' }}>{t('dents', { n: item.dent_count })} · {priceTbd(item.part_id) ? t('osPriceTbd') : `¥${Number(item.subtotal).toLocaleString('ja-JP')}`}</div>
               </div>
               <span style={{ fontSize: '10px', padding: '2px 8px', borderRadius: '6px', background: `${ITEM_STATUS_COLOR[item.status]}22`, color: ITEM_STATUS_COLOR[item.status], textAlign: 'center' }}>
                 {itemStatus(item.status)}

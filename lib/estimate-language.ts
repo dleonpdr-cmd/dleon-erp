@@ -88,6 +88,20 @@ function catalogPartKey(id: string | undefined) {
   return Object.hasOwn(mobilePartIds, raw) ? mobilePartIds[raw] : raw.replace(/^fender_/, 'front_fender_')
 }
 
+/** IDs do catálogo de peças, na ordem do dicionário. */
+export const catalogPartIds: string[] = Object.keys(parts)
+
+/** Converte o nome salvo em vehicle_parts ("Front Door RH", "Fender LH") para um part_id do catálogo. */
+export function catalogIdFromPartName(name: string | null | undefined) {
+  const key = (name ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/^fender_/, 'front_fender_')
+  return Object.hasOwn(parts, key) ? key : null
+}
+
+/** Nome do catálogo no idioma pedido (ou null se o id não existir). */
+export function catalogPartName(id: string, language: EstimateLanguage) {
+  return Object.hasOwn(parts, id) ? parts[id][index[language]] : null
+}
+
 /** True quando o part_id é uma peça do catálogo (o nome sai traduzido no documento). */
 export function isCatalogPart(item: { part_id?: string }) {
   return Object.hasOwn(parts, catalogPartKey(item.part_id))

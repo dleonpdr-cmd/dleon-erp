@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { startRepair, finishRepair } from '@/app/api/work-orders/actions'
 import type { WorkOrder } from '@/app/api/work-orders/actions'
 import { WO_STATUS_COLOR } from '@/app/api/work-orders/constants'
+import { estimateCopy } from '@/lib/estimate-language'
 import { isSimpleQCReturnReason, simpleQCReturnReasonLabel } from '@/lib/simple-qc-return'
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -144,6 +145,25 @@ export default function MobileWOSimples({ wo }: Props) {
           </div>
         )}
       </div>
+
+      {/* Peças a reparar (sem valores) */}
+      <section style={{ padding: '12px 20px', borderBottom: '1px solid #1E1E1E' }} data-testid="mobile-wo-parts">
+        <div style={{ fontSize: 11, color: '#555', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+          {t('repairParts')}
+        </div>
+        {wo.items.length === 0 ? (
+          <div style={{ fontSize: 13, color: '#666' }}>{t('noPartsListed')}</div>
+        ) : (
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {wo.items.map(item => (
+              <li key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14, color: '#E8E8E8' }}>
+                <span style={{ overflowWrap: 'anywhere' }}>{estimateCopy(language).part(item)}</span>
+                <span style={{ color: '#888', whiteSpace: 'nowrap' }}>{item.dent_count} {item.dent_count === 1 ? t('dentOne') : t('dents')}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* Mode badge */}
       <div style={{ padding: '10px 20px', borderBottom: '1px solid #1E1E1E' }}>

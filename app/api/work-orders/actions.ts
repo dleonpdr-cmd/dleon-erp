@@ -5,6 +5,7 @@ import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import { QC_CHECKS } from './constants'
 import { getUsuarioPerfil } from '@/lib/auth'
+import { catalogPartName } from '@/lib/estimate-language'
 import { isSimpleQCReturnReason, simpleQCReturnNoteLimit, type SimpleQCReturn } from '@/lib/simple-qc-return'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -228,11 +229,41 @@ export async function createWorkOrder(
     documentId?: string
     responsibleTechnicianId?: string
     notes?: string
+    /** Com orçamento: ids dos itens do orçamento que entram nesta OS (omitido = todos). */
+    itemIds?: string[]
+    /** Sem orçamento: peças escolhidas do catálogo; preço opcional (vazio = "A definir"). */
+    customItems?: { partId: string; dentCount: number; unitPrice?: number | null }[]
   }
 ): Promise<{ id: string | null; error: string | null }> {
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { id: null, error: 'Não autenticado' }
+
+  // Validar peças escolhidas sem orçamento (nome vem do catálogo; nada digitado é gravado como id)
+  let customItems: any[] = []
+  if (!payload.documentId && payload.customItems) {
+    if (payload.customItems.length === 0) return { id: null, error: 'Selecione ao menos uma peça' }
+    const seen = new Set<string>()
+    for (const ci of payload.customItems) {
+      const label = catalogPartName(ci.partId, 'ja')
+      if (!label || seen.has(ci.partId)) return { id: null, error: 'Peça inválida ou repetida' }
+      seen.add(ci.partId)
+      if (!Number.isInteger(ci.dentCount) || ci.dentCount < 1 || ci.dentCount > 999) {
+        return { id: null, error: 'Informe a quantidade de amassados (1 a 999)' }
+      }
+      const price = ci.unitPrice == null ? null : ci.unitPrice
+      if (price !== null && (!Number.isFinite(price) || price < 0 || price > 10_000_000)) {
+        return { id: null, error: 'Preço inválido' }
+      }
+      customItems.push({
+        part_id: ci.partId, part_label: label, dent_count: ci.dentCount,
+        unit_price: Math.round(price ?? 0), subtotal: Math.round(price ?? 0),
+        section: 'pdr', item_type: 'pdr_repair',
+        // Preço em branco ≠ zero: a coluna é NOT NULL, então o "A definir" fica marcado no snapshot
+        ...(price === null ? { price_tbd: true } : {}),
+      })
+    }
+  }
 
   // Verificar que não existe OS já
   const { data: existing } = await supabase
@@ -272,14 +303,29 @@ export async function createWorkOrder(
   }
 
   // Buscar itens do documento aprovado para snapshot
-  let itemsSnapshot: any[] = []
+  let itemsSnapshot: any[] = customItems
   if (payload.documentId) {
+    // O orçamento precisa ser deste caso
+    const { data: doc } = await supabase
+      .from('documents')
+      .select('id')
+      .eq('id', payload.documentId)
+      .eq('case_id', caseId)
+      .maybeSingle()
+    if (!doc) return { id: null, error: 'Orçamento não pertence a este caso' }
+
     const { data: docItems } = await supabase
       .from('document_items')
       .select('*')
       .eq('document_id', payload.documentId)
       .order('sort_order')
     itemsSnapshot = docItems ?? []
+    if (payload.itemIds) {
+      const chosen = new Set(payload.itemIds)
+      itemsSnapshot = itemsSnapshot.filter((it: any) => chosen.has(it.id))
+      const hasPdr = itemsSnapshot.some((it: any) => it.section === 'pdr' || it.item_type === 'pdr_repair')
+      if (!hasPdr) return { id: null, error: 'Selecione ao menos uma peça' }
+    }
   }
 
   // Criar OS
