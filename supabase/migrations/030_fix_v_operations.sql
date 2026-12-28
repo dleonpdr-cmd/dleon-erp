@@ -1,14 +1,21 @@
 -- ============================================================
 -- D'LEON ERP — Correção da view v_operations
 -- Migration: 030_fix_v_operations.sql
--- STATUS: RASCUNHO PARA REVISÃO — NÃO APLICADO EM PRODUÇÃO
+-- STATUS: JÁ APLICADA EM PRODUÇÃO (Supabase arikuodlfpjrtbwlxnvl, 2026-12-28)
+--         e em homologação. Registrada aqui para reaplicar em outros ambientes.
+--         Esta migration NÃO restringe sozinha as permissões a somente leitura:
+--         isso é garantido pela 031_v_operations_select_only.sql, que deve rodar
+--         logo depois desta.
 --
 -- O que corrige:
 --  1. View inexistente em homologação → tela Operações vazia (a página
 --     engole o erro e devolve lista vazia).
 --  2. security_invoker = true: a view respeita a RLS de quem consulta
 --     (técnico só vê totais das operações a que pertence).
---  3. Privilégios: anon e PUBLIC sem acesso; authenticated só SELECT.
+--  3. Privilégios: revoga de PUBLIC e anon e concede SELECT a authenticated e
+--     service_role. Onde a view já tinha ACL ampla (produção), authenticated e
+--     service_role mantiveram INSERT/UPDATE/DELETE etc.; o acesso somente para
+--     leitura é garantido pela 031_v_operations_select_only.sql.
 --  4. Contagens por subconsultas laterais. No 008 o JOIN com
 --     operation_members multiplicava as linhas de cases e inflava
 --     SUM(total_amount) (uma vez por membro ativo).
